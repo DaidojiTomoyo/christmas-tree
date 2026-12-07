@@ -8,57 +8,74 @@ import { createWinter } from "./winter";
 import { createNeighborhood } from "./neighborhoods";
 import { createParlor } from "./parlor";
 import { createBackgroundDissolve, TREE_LAYER } from "./background-dissolve";
-import { DEFAULT_BACKGROUND, type Background, type SnowSettings, type TreeForm } from "./settings";
+import {
+  DEFAULT_BACKGROUND,
+  DEFAULT_LIGHT_PALETTE,
+  type Background,
+  type LightPalette,
+  type SnowSettings,
+  type TreeForm,
+} from "./settings";
 
 export type LightState = "dark" | "lighting" | "lit" | "dimming";
-export type { TreeForm } from "./settings";
+export type { TreeForm, LightPalette } from "./settings";
 type Callbacks = {
   onBackgroundApplied: (value: Background) => void;
   onBackgroundFailed: (current: Background) => void;
   onLight: (state: LightState) => void;
   onSpin: (active: boolean) => void;
   onForm: (form: TreeForm) => void;
+  onPalette: (palette: LightPalette) => void;
   onAssembling: (active: boolean) => void;
   onContextLost: () => void;
 };
 
+type AtmosphereUpdater = (
+  elapsed: number,
+  treeLight: number,
+  treeColor: THREE.Color,
+  particles: number,
+) => void;
+
 export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.12;
   // The lamp and architecture are stationary. The room needs one shadow bake.
   renderer.shadowMap.autoUpdate = false;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.65));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 120);
+  const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 140);
   camera.layers.enable(TREE_LAYER);
   const dissolve = createBackgroundDissolve(renderer, scene, camera);
+
   const room = new RoomEnvironment();
   const pmrem = new THREE.PMREMGenerator(renderer);
   const reflection = pmrem.fromScene(room, 0.04, 0.1, 60, { size: 64 });
   room.dispose();
   pmrem.dispose();
   scene.environment = reflection.texture;
-  scene.environmentIntensity = .52;
+  scene.environmentIntensity = .58;
 
-  const skyLight = new THREE.HemisphereLight(0xc5d9f1, 0x64786c, .92);
-  const moon = new THREE.DirectionalLight(0xe2ecfb, 1.95);
+  const skyLight = new THREE.HemisphereLight(0xc5daf3, 0x62776b, .96);
+  const moon = new THREE.DirectionalLight(0xe5effc, 2.05);
   moon.position.set(4.8, 7.5, -3.4);
-  const fill = new THREE.DirectionalLight(0xc5d5e6, 1.42);
+  const fill = new THREE.DirectionalLight(0xc6d6e8, 1.48);
   fill.position.set(-4.2, 5.2, 5.5);
   scene.add(skyLight, moon, fill);
   for (const light of [skyLight, moon, fill]) light.layers.enable(TREE_LAYER);
+
   const exteriorSky = skyLight.color.clone();
   const exteriorGround = skyLight.groundColor.clone();
-  const interiorSky = new THREE.Color(0xe8cfab);
-  const interiorGround = new THREE.Color(0x73523d);
+  const interiorSky = new THREE.Color(0xebd2ae);
+  const interiorGround = new THREE.Color(0x76533e);
   const moonColor = moon.color.clone();
-  const polarLight = new THREE.Color(0x9ae9dc);
-  const sunsetLight = new THREE.Color(0xffc188);
+  const polarLight = new THREE.Color(0x9beee0);
+  const sunsetLight = new THREE.Color(0xffbe82);
   const nightFill = fill.color.clone();
-  const sunsetFill = new THREE.Color(0xf5dbd6);
-  const firelitFill = new THREE.Color(0xffc995);
+  const sunsetFill = new THREE.Color(0xf6dad4);
+  const firelitFill = new THREE.Color(0xffca94);
 
   const winter = createWinter(scene);
   winter.fallingSnow.layers.set(TREE_LAYER);
@@ -73,11 +90,17 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   const warmupMaterials = new Map<THREE.Material, THREE.Material>();
   let preparing = false;
   let stopped = false;
+
   // Indoor and street weights drive the camera and the lighting of the live tree.
   const spaceMix = new THREE.Vector2();
   const spaceFrom = new THREE.Vector2();
   const spaceTo = new THREE.Vector2();
-  let cameraDistance = 1;
+  let baseCameraDistance = 1;
+  let zoom = 1;
+  let targetZoom = 1;
+  let pitch = 0;
+  let targetPitch = 0;
+
   const tree = new THREE.Group();
   const fir = createFir();
   const decorations = createDecorations(fir.tips, fir.group);
@@ -99,13 +122,20 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   let needsFrame = true;
   let assembly = motion.matches ? 1 : 0;
   let form: TreeForm = "fir";
+  let palette: LightPalette = DEFAULT_LIGHT_PALETTE;
   let blend = 0;
-  // The remaining weight belongs to stardust. Interpolating the full vector
-  // keeps overlapping effects at the same total brightness on rapid switches.
+  // Remaining weight belongs to stardust. Interpolating the full vector
+  // keeps overlapping effects at constant brightness on rapid switches.
   const effectMix = new THREE.Vector3();
   const effectFrom = new THREE.Vector3();
   const effectTo = new THREE.Vector3();
   let effectTransition = 1;
+
+  const activeBounceColor = new THREE.Color(1.0, 0.54, 0.18);
+  const auroraBounce = new THREE.Color(0.24, 0.90, 0.78);
+  const frostBounce = new THREE.Color(0.50, 0.82, 1.0);
+  const lanternBounce = new THREE.Color(1.0, 0.62, 0.22);
+  const coolLanternBounce = new THREE.Color(0.45, 0.86, 0.98);
 
   function setForm(next: TreeForm) {
     if (next === form) return;
@@ -117,6 +147,21 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
       if (effectTransition === 1) effectMix.copy(effectTo);
     }
     callbacks.onForm(next);
+    needsFrame = true;
+  }
+
+  function setLightPalette(next: LightPalette) {
+    if (next === palette) return;
+    palette = next;
+    decorations.setPalette(next);
+    particles.setPalette(next);
+    callbacks.onPalette(next);
+    needsFrame = true;
+  }
+
+  function resetView() {
+    targetZoom = 1;
+    targetPitch = 0;
     needsFrame = true;
   }
 
@@ -153,9 +198,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     return copy;
   }
 
-  // Three selects a material's current program before async linking finishes.
-  // Compile with separate material instances so the live frame keeps its ready
-  // program. The renderer shares the linked GPU programs by cache key.
+  // Compile with separate material instances so the live frame keeps its linked program.
   function compileLighting(objects: THREE.Object3D, indoors: boolean) {
     const shadows = renderer.shadowMap.enabled;
     const lighting = parlor?.lighting;
@@ -166,7 +209,8 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
         if (object instanceof THREE.Mesh || object instanceof THREE.Points || object instanceof THREE.Line) {
           originals.set(object, object.material);
           object.material = Array.isArray(object.material)
-            ? object.material.map(warmupMaterial) : warmupMaterial(object.material);
+            ? object.material.map(warmupMaterial)
+            : warmupMaterial(object.material);
         }
       });
       if (lighting) lighting.visible = indoors;
@@ -217,8 +261,6 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
         if (stopped) return;
         if (!prepared.size) await dissolve.prepare();
         if (stopped) return;
-        // An indoor transition changes the lighting of both the live tree and
-        // the outgoing street. Warm both rigs before presenting the room.
         await compileLighting(objects, false);
         if (parlor) {
           await idle();
@@ -227,7 +269,6 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
         }
       } catch (error) {
         if (stopped) return;
-        // Drivers without a working precompile path can still draw normally.
         console.warn("场景材质将在首次绘制时准备", next, error);
       }
       prepared.add(next);
@@ -281,7 +322,6 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
 
   function replay() {
     if (motion.matches) {
-      // A short stationary fade gives feedback without replaying the vortex.
       canvas.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 240 });
       assembly = 1;
     } else {
@@ -312,9 +352,15 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   }
 
   function positionCamera() {
+    // Gentle dolly-in during assembly entrance for a cinematic reveal.
+    const introEase = motion.matches ? 1 : THREE.MathUtils.smootherstep(assembly, 0, 1);
+    const introDolly = 1 + (1 - introEase) * .075;
+    const dist = baseCameraDistance * zoom * introDolly;
     const azimuth = .145 * spaceMix.x;
-    camera.position.set(cameraDistance * Math.sin(azimuth), 3.6, cameraDistance * Math.cos(azimuth));
-    camera.lookAt(0, 3.0, 0);
+    const clampedPitch = pitch * (1 - spaceMix.x * .38);
+    const camY = THREE.MathUtils.clamp(3.58 + clampedPitch * 2.4, 2.55, 4.75);
+    camera.position.set(dist * Math.sin(azimuth), camY, dist * Math.cos(azimuth));
+    camera.lookAt(0, 2.98 + clampedPitch * .22, 0);
     camera.updateMatrixWorld();
   }
 
@@ -326,9 +372,9 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     camera.aspect = width / height;
     const headroom = Math.min(48, height * .055);
     const compactLandscape = height <= 480 && width >= 541;
-    const controlsSpace = compactLandscape ? 103 : width <= 640 ? 163 : Math.min(172, 83 + height * .115);
-    const frameHeight = Math.max(6.28 * height / (height - headroom - controlsSpace), 3.98 / camera.aspect);
-    cameraDistance = frameHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+    const controlsSpace = compactLandscape ? 103 : width <= 640 ? 168 : Math.min(176, 86 + height * .118);
+    const frameHeight = Math.max(6.42 * height / Math.max(120, height - headroom - controlsSpace), 4.08 / camera.aspect);
+    baseCameraDistance = frameHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
     camera.setViewOffset(width, height, 0, (controlsSpace - headroom) * .5, width, height);
     camera.updateProjectionMatrix();
     positionCamera();
@@ -337,19 +383,29 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
 
   let dragId: number | null = null;
   let previousX = 0;
+  let previousY = 0;
   function pointerDown(event: PointerEvent) {
     if (!event.isPrimary || event.button !== 0) return;
     dragId = event.pointerId;
     previousX = event.clientX;
+    previousY = event.clientY;
     canvas.setPointerCapture(event.pointerId);
     canvas.classList.add("dragging");
   }
   function pointerMove(event: PointerEvent) {
     if (event.pointerId !== dragId) return;
-    const travel = event.clientX - previousX;
-    if (travel === 0) return;
+    const travelX = event.clientX - previousX;
+    const travelY = event.clientY - previousY;
+    if (travelX === 0 && travelY === 0) return;
     previousX = event.clientX;
-    rotate(travel * Math.PI * 2 / Math.max(340, canvas.clientWidth * .78));
+    previousY = event.clientY;
+    if (travelX !== 0) {
+      rotate(travelX * Math.PI * 2 / Math.max(340, canvas.clientWidth * .78));
+    }
+    if (travelY !== 0) {
+      targetPitch = THREE.MathUtils.clamp(targetPitch + travelY * .0016, -.22, .28);
+      needsFrame = true;
+    }
   }
   function pointerUp(event: PointerEvent) {
     if (event.pointerId !== dragId) return;
@@ -357,10 +413,29 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     canvas.classList.remove("dragging");
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
   }
-  function keyDown(event: KeyboardEvent) {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  function onWheel(event: WheelEvent) {
     event.preventDefault();
-    rotate((event.key === "ArrowLeft" ? -1 : 1) * Math.PI / 12);
+    const delta = Math.sign(event.deltaY) * Math.min(Math.abs(event.deltaY), 80);
+    targetZoom = THREE.MathUtils.clamp(targetZoom + delta * .0011, .74, 1.18);
+    needsFrame = true;
+  }
+  function keyDown(event: KeyboardEvent) {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      rotate((event.key === "ArrowLeft" ? -1 : 1) * Math.PI / 12);
+    } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      targetPitch = THREE.MathUtils.clamp(targetPitch + (event.key === "ArrowUp" ? .06 : -.06), -.22, .28);
+      needsFrame = true;
+    } else if (event.key === "=" || event.key === "+") {
+      event.preventDefault();
+      targetZoom = THREE.MathUtils.clamp(targetZoom - .06, .74, 1.18);
+      needsFrame = true;
+    } else if (event.key === "-") {
+      event.preventDefault();
+      targetZoom = THREE.MathUtils.clamp(targetZoom + .06, .74, 1.18);
+      needsFrame = true;
+    }
   }
 
   function draw(now: number) {
@@ -376,61 +451,116 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
       else if (changesArchitecture) dissolve.capture(now);
       applyBackground(requestedBackground, changesArchitecture || !dissolve.active);
     }
+
     const goal = lightsOn ? 1 : 0;
     const formGoal = form === "fir" ? 0 : 1;
     const turning = Math.abs(targetAngle - tree.rotation.y) > .0001;
-    if (motion.matches && !spinning && !turning && progress === goal && assembly === 1
-        && formGoal === blend && effectTransition === 1 && !dissolve.active && !needsFrame) return;
+    const zooming = Math.abs(targetZoom - zoom) > .0002;
+    const pitching = Math.abs(targetPitch - pitch) > .0002;
+
+    if (
+      motion.matches && !spinning && !turning && !zooming && !pitching
+      && progress === goal && assembly === 1 && formGoal === blend
+      && effectTransition === 1 && !dissolve.active && !needsFrame
+    ) {
+      return;
+    }
 
     if (!motion.matches) elapsed += dt;
-    if (spinning && dragId === null) targetAngle += dt * .105;
-    tree.rotation.y = motion.matches ? targetAngle : THREE.MathUtils.damp(tree.rotation.y, targetAngle, 15, dt);
+    if (spinning && dragId === null) targetAngle += dt * .108;
+    tree.rotation.y = motion.matches ? targetAngle : THREE.MathUtils.damp(tree.rotation.y, targetAngle, 14, dt);
+
+    const prevZoom = zoom;
+    const prevPitch = pitch;
+    const prevAssembly = assembly;
+    zoom = motion.matches ? targetZoom : THREE.MathUtils.damp(zoom, targetZoom, 11, dt);
+    pitch = motion.matches ? targetPitch : THREE.MathUtils.damp(pitch, targetPitch, 11, dt);
+
     if (progress !== goal) {
-      progress = motion.matches ? goal : THREE.MathUtils.clamp(progress + (lightsOn ? dt / 2.3 : -dt / .95), 0, 1);
+      progress = motion.matches ? goal : THREE.MathUtils.clamp(progress + (lightsOn ? dt / 2.25 : -dt / .90), 0, 1);
       if (progress === goal) callbacks.onLight(lightsOn ? "lit" : "dark");
     }
     if (assembly < 1) {
-      assembly = motion.matches ? 1 : Math.min(1, assembly + dt / 4.6);
+      assembly = motion.matches ? 1 : Math.min(1, assembly + dt / 4.4);
       if (assembly === 1) callbacks.onAssembling(false);
     }
-    const step = motion.matches ? 1 : dt / .95;
+
+    const step = motion.matches ? 1 : dt / .92;
     blend += THREE.MathUtils.clamp(formGoal - blend, -step, step);
     if (effectTransition < 1) {
       effectTransition = Math.min(1, effectTransition + step);
       effectMix.lerpVectors(effectFrom, effectTo, THREE.MathUtils.smoothstep(effectTransition, 0, 1));
     }
-    revealSolid(assembly, blend);
-    if (solid.visible) decorations.update(progress, elapsed);
-    particles.update(assembly, blend, progress, elapsed, effectMix.x, effectMix.y, effectMix.z);
-    winter.update(elapsed, progress * THREE.MathUtils.smoothstep(assembly, .15, .9),
-      motion.matches, blend, (effectMix.x + effectMix.y) * blend);
-    const { x: polar, y: sunset } = winter.backgroundMix;
+
     const fraction = dissolve.advance(now, motion.matches);
+    let moveCamera = Math.abs(zoom - prevZoom) > .00005 || Math.abs(pitch - prevPitch) > .00005 || assembly !== prevAssembly;
     if (!spaceMix.equals(spaceTo)) {
       spaceMix.lerpVectors(spaceFrom, spaceTo, fraction);
       if (fraction === 1) spaceMix.copy(spaceTo);
-      positionCamera();
+      moveCamera = true;
     }
+    if (moveCamera) positionCamera();
+
     const { x: indoors, y: street } = spaceMix;
+    // Ultra-gentle winter breeze sway outdoors; perfectly still inside the parlor.
+    const breeze = motion.matches ? 0 : (1 - indoors) * .0048;
+    tree.rotation.z = breeze * Math.sin(elapsed * .78);
+    tree.rotation.x = breeze * .55 * Math.cos(elapsed * .61);
+
+    revealSolid(assembly, blend);
+    if (solid.visible) decorations.update(progress, elapsed);
+    particles.update(assembly, blend, progress, elapsed, effectMix.x, effectMix.y, effectMix.z);
+
+    // Unified bounce color driven by active tree form and lighting palette.
+    const solidLightColor = decorations.getLightColor();
+    const auroraW = effectMix.x * blend;
+    const frostW = effectMix.y * blend;
+    const lanternW = effectMix.z * blend;
+    activeBounceColor.copy(solidLightColor);
+    if (auroraW > .001) activeBounceColor.lerp(auroraBounce, auroraW);
+    if (frostW > .001) activeBounceColor.lerp(frostBounce, frostW);
+    if (lanternW > .001) {
+      activeBounceColor.lerp(palette === "frost" ? coolLanternBounce : lanternBounce, lanternW);
+    }
+    const effectiveLight = progress * THREE.MathUtils.smoothstep(assembly, .15, .90);
+
+    winter.update(
+      elapsed,
+      effectiveLight,
+      motion.matches,
+      blend,
+      auroraW,
+      frostW,
+      activeBounceColor,
+    );
+
+    const { x: polar, y: sunset } = winter.backgroundMix;
     skyLight.color.lerpColors(exteriorSky, interiorSky, indoors);
     skyLight.groundColor.lerpColors(exteriorGround, interiorGround, indoors);
-    skyLight.intensity = .92 - .56 * indoors - .17 * street;
-    moon.intensity = 1.95 - 1.18 * indoors - .33 * street;
-    fill.intensity = 1.42 - .97 * indoors - .26 * street;
-    scene.environmentIntensity = .52 - .29 * indoors - .09 * street;
+    skyLight.intensity = .96 - .56 * indoors - .16 * street;
+    moon.intensity = 2.05 - 1.22 * indoors - .34 * street;
+    fill.intensity = 1.48 - .98 * indoors - .26 * street;
+    scene.environmentIntensity = .58 - .31 * indoors - .09 * street;
     parlor?.setLightLevel(indoors);
     if (indoors === 0 && background !== "living") renderer.shadowMap.enabled = false;
     moon.color.copy(moonColor).lerp(polarLight, polar).lerp(sunsetLight, sunset);
     moon.position.x = THREE.MathUtils.lerp(4.8, -5.5, sunset);
     fill.color.lerpColors(nightFill, sunsetFill, sunset).lerp(firelitFill, indoors);
-    if (background === "living") parlor?.update(elapsed);
     fill.position.x = THREE.MathUtils.lerp(-4.2, 3.2, sunset);
+
+    if (background === "living" || indoors > 0) {
+      parlor?.update(elapsed, effectiveLight, activeBounceColor, blend);
+    }
+    const updateNeighborhood = activePlace?.userData.updateAtmosphere as AtmosphereUpdater | undefined;
+    updateNeighborhood?.(elapsed, effectiveLight, activeBounceColor, blend);
+
     dissolve.render();
     needsFrame = false;
   }
 
   const onMotionChange = () => {
     if (motion.matches) setSpin(false);
+    positionCamera();
     needsFrame = true;
   };
   const onContextLost = (event: Event) => {
@@ -439,6 +569,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     renderer.setAnimationLoop(null);
     callbacks.onContextLost();
   };
+
   const observer = new ResizeObserver(resize);
   buildPlace("city");
   applyBackground(DEFAULT_BACKGROUND, true);
@@ -446,6 +577,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   resize();
   callbacks.onSpin(spinning);
   callbacks.onForm(form);
+  callbacks.onPalette(palette);
   callbacks.onAssembling(assembly < 1);
   motion.addEventListener("change", onMotionChange);
   canvas.addEventListener("pointerdown", pointerDown);
@@ -453,6 +585,8 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   canvas.addEventListener("pointerup", pointerUp);
   canvas.addEventListener("pointercancel", pointerUp);
   canvas.addEventListener("lostpointercapture", pointerUp);
+  canvas.addEventListener("wheel", onWheel, { passive: false });
+  canvas.addEventListener("dblclick", resetView);
   canvas.addEventListener("keydown", keyDown);
   canvas.addEventListener("webglcontextlost", onContextLost);
   renderer.setAnimationLoop(draw);
@@ -460,9 +594,11 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
 
   return {
     setForm,
+    setLightPalette,
     setBackground,
     setSnow,
     clearSnow,
+    resetView,
     replay,
     toggleLights,
     toggleSpin: () => setSpin(!spinning),
@@ -476,6 +612,8 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
       canvas.removeEventListener("pointerup", pointerUp);
       canvas.removeEventListener("pointercancel", pointerUp);
       canvas.removeEventListener("lostpointercapture", pointerUp);
+      canvas.removeEventListener("wheel", onWheel);
+      canvas.removeEventListener("dblclick", resetView);
       canvas.removeEventListener("keydown", keyDown);
       canvas.removeEventListener("webglcontextlost", onContextLost);
       const geometries = new Set<THREE.BufferGeometry>();

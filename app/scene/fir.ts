@@ -15,8 +15,8 @@ function needleSpray(random: () => number) {
   const positions: number[] = [];
   const colors: number[] = [];
   const normals: number[] = [];
-  const base = new THREE.Color("#133527");
-  const fresh = new THREE.Color("#407753");
+  const base = new THREE.Color("#0e2b1f");
+  const fresh = new THREE.Color("#4a8860");
   const color = new THREE.Color();
   const addVertex = (x: number, y: number, z: number, light: number, nx: number, nz: number) => {
     positions.push(x, y, z);
@@ -65,7 +65,7 @@ function needleSpray(random: () => number) {
 // at viewing distances where individual needles are smaller than one pixel.
 function boughInterior(sag: number) {
   const positions: number[] = [], colors: number[] = [], indices: number[] = [];
-  const deep = new THREE.Color("#0a2218"), tip = new THREE.Color("#265436");
+  const deep = new THREE.Color("#071b13"), tip = new THREE.Color("#295e3d");
   const add = (x: number, y: number, z: number, exposure: number) => {
     positions.push(x, y, z);
     const c = deep.clone().lerp(tip, exposure);
@@ -119,8 +119,8 @@ export function createFir(): { group: THREE.Group; tips: THREE.Vector3[] } {
   const direction = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
   const scale = new THREE.Vector3();
   const foot = new THREE.Vector3(0, 1, 0);
-  const bark = new THREE.Color("#66503c");
-  const snowColor = new THREE.Color("#8da6a5");
+  const bark = new THREE.Color("#5a4432");
+  const snowColor = new THREE.Color("#b4ccd6");
   const needleTint = new THREE.Color();
 
   function along(start: THREE.Vector3, end: THREE.Vector3, width: number, thickness: number) {
@@ -167,7 +167,7 @@ export function createFir(): { group: THREE.Group; tips: THREE.Vector3[] } {
     const lean = between(-.14, .15);
     const rise = -.115 + height * .044 + between(-.13, .06);
     const sag = between(.085, .19);
-    const snowy = !juvenile && random() < .57;
+    const snowy = !juvenile && random() < .64;
     const stem = (t: number) => offset(root, angle + lean * t, length * t,
       length * (rise * t - sag * Math.sin(Math.PI * t)));
     const end = stem(1);
@@ -210,13 +210,13 @@ export function createFir(): { group: THREE.Group; tips: THREE.Vector3[] } {
 
         // Snow lies in small tapered ridges on sheltered sprays, leaving the
         // silhouettes and undersides of the boughs visibly green.
-        if (snowy && t > .23 && random() < .19) {
-          const a = new THREE.Vector3().lerpVectors(joint, shootEnd, .25);
-          const b = new THREE.Vector3().lerpVectors(joint, shootEnd, between(.58, .83));
-          a.y += .046;
-          b.y += .042;
-          snow.matrices.push(along(a, b, Math.min(.034, extension * .12), between(.006, .013)));
-          snow.colors.push(snowColor.clone().multiplyScalar(between(.8, 1)));
+        if (snowy && t > .20 && random() < .24) {
+          const a = new THREE.Vector3().lerpVectors(joint, shootEnd, .22);
+          const b = new THREE.Vector3().lerpVectors(joint, shootEnd, between(.58, .86));
+          a.y += .048;
+          b.y += .043;
+          snow.matrices.push(along(a, b, Math.min(.039, extension * .135), between(.007, .015)));
+          snow.colors.push(snowColor.clone().multiplyScalar(between(.84, 1.06)));
         }
       }
     }
