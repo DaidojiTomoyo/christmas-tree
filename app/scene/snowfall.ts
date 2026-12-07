@@ -29,33 +29,27 @@ export const snowSurfaceGLSL = `
 `;
 
 // Lamps, benches and façades continue to occlude skylight when snow buries the
-// bare paving. Bake their stationary contact shadows on entry, once per site.
-export function createContactMap() {
-  const width = GRID * 2;
+// bare paving. Each neighborhood keeps its stationary contact shadow texture.
+export function createContactMap(shadows: readonly THREE.Vector4[]) {
+  const width = shadows.length ? GRID * 2 : 1;
   const data = new Uint8Array(width * width).fill(255);
+  const scale = width / SPAN;
+  for (const s of shadows) {
+    const centerX = (s.x - LEFT) * scale - .5;
+    const centerZ = (s.y - BACK) * scale - .5;
+    const radiusX = Math.max(.75, s.z * scale);
+    const radiusZ = Math.max(.75, s.w * scale);
+    for (let iz = Math.max(0, Math.ceil(centerZ - 2*radiusZ)); iz <= Math.min(width-1, centerZ + 2*radiusZ); iz++) {
+      for (let ix = Math.max(0, Math.ceil(centerX - 2*radiusX)); ix <= Math.min(width-1, centerX + 2*radiusX); ix++) {
+        const r2 = ((ix-centerX)/radiusX)**2 + ((iz-centerZ)/radiusZ)**2;
+        data[iz*width+ix] *= 1 - .51 * Math.exp(-1.75 * r2);
+      }
+    }
+  }
   const texture = new THREE.DataTexture(data, width, width, THREE.RedFormat);
   texture.minFilter = texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
-  return {
-    texture,
-    bake(shadows: THREE.Vector4[]) {
-      data.fill(255);
-      const scale = width / SPAN;
-      for (const s of shadows) {
-        const centerX = (s.x - LEFT) * scale - .5;
-        const centerZ = (s.y - BACK) * scale - .5;
-        const radiusX = Math.max(.75, s.z * scale);
-        const radiusZ = Math.max(.75, s.w * scale);
-        for (let iz = Math.max(0, Math.ceil(centerZ - 2*radiusZ)); iz <= Math.min(width-1, centerZ + 2*radiusZ); iz++) {
-          for (let ix = Math.max(0, Math.ceil(centerX - 2*radiusX)); ix <= Math.min(width-1, centerX + 2*radiusX); ix++) {
-            const r2 = ((ix-centerX)/radiusX)**2 + ((iz-centerZ)/radiusZ)**2;
-            data[iz*width+ix] *= 1 - .51 * Math.exp(-1.75 * r2);
-          }
-        }
-      }
-      texture.needsUpdate = true;
-    },
-  };
+  return texture;
 }
 
 export function createSnowfall(random: () => number, terrainHeight: (x: number, z: number) => number) {
@@ -226,10 +220,15 @@ export function createSnowfall(random: () => number, terrainHeight: (x: number, 
       site = groundType;
       material.uniforms.uSite.value = site;
     },
-    clear() {
-      field.set(clean);
-      pack.precipitation = mean.value = 0;
-      texture.needsUpdate = true;
+    clear(value: Background) {
+      const target = deposits.get(value);
+      if (!target) return;
+      target.drifts.set(clean);
+      target.precipitation = 0;
+      if (target === pack) {
+        mean.value = 0;
+        texture.needsUpdate = true;
+      }
     },
     update(dt: number, lights: number) {
       material.uniforms.uLights.value = lights;

@@ -13,6 +13,8 @@ import { DEFAULT_BACKGROUND, type Background, type SnowSettings, type TreeForm }
 export type LightState = "dark" | "lighting" | "lit" | "dimming";
 export type { TreeForm } from "./settings";
 type Callbacks = {
+  onBackgroundApplied: (value: Background) => void;
+  onBackgroundFailed: (current: Background) => void;
   onLight: (state: LightState) => void;
   onSpin: (active: boolean) => void;
   onForm: (form: TreeForm) => void;
@@ -24,7 +26,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
-  // The lamp and architecture are stationary. Bake their shadow only when entering the room.
+  // The lamp and architecture are stationary. The room needs one shadow bake.
   renderer.shadowMap.autoUpdate = false;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.65));
 
@@ -64,6 +66,13 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   let activePlace: THREE.Group | undefined;
   let parlor: ReturnType<typeof createParlor> | undefined;
   let background: Background = DEFAULT_BACKGROUND;
+  let requestedBackground = background;
+  type Preparation = "landscape" | "living" | "villas";
+  const prepared = new Set<Preparation>();
+  const remaining = new Set<Preparation>(["landscape", "living", "villas"]);
+  const warmupMaterials = new Map<THREE.Material, THREE.Material>();
+  let preparing = false;
+  let stopped = false;
   // Indoor and street weights drive the camera and the lighting of the live tree.
   const spaceMix = new THREE.Vector2();
   const spaceFrom = new THREE.Vector2();
@@ -111,48 +120,153 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     needsFrame = true;
   }
 
-  function applyBackground(next: Background) {
+  function buildPlace(next: "city" | "villas" | "living") {
+    let place: THREE.Group;
+    if (next === "living") {
+      parlor = createParlor();
+      place = parlor.group;
+      parlor.lighting.traverse(object => object.layers.enable(TREE_LAYER));
+      parlor.setLightLevel(0);
+      scene.add(parlor.lighting);
+    } else {
+      place = createNeighborhood(next);
+      renderer.initTexture(winter.prepareContacts(next, place));
+    }
+    place.visible = false;
+    scene.add(place);
+    places.set(next, place);
+    return place;
+  }
+
+  function preparationFor(value: Background): Preparation {
+    return value === "living" || value === "villas" ? value : "landscape";
+  }
+
+  function warmupMaterial(material: THREE.Material) {
+    let copy = warmupMaterials.get(material);
+    if (!copy) {
+      copy = material.clone();
+      copy.onBeforeCompile = material.onBeforeCompile.bind(material);
+      copy.customProgramCacheKey = material.customProgramCacheKey.bind(material);
+      warmupMaterials.set(material, copy);
+    }
+    return copy;
+  }
+
+  // Three selects a material's current program before async linking finishes.
+  // Compile with separate material instances so the live frame keeps its ready
+  // program. The renderer shares the linked GPU programs by cache key.
+  function compileLighting(objects: THREE.Object3D, indoors: boolean) {
+    const shadows = renderer.shadowMap.enabled;
+    const lighting = parlor?.lighting;
+    const visible = lighting?.visible ?? false;
+    const originals = new Map<THREE.Mesh | THREE.Points | THREE.Line, THREE.Material | THREE.Material[]>();
+    try {
+      objects.traverse(object => {
+        if (object instanceof THREE.Mesh || object instanceof THREE.Points || object instanceof THREE.Line) {
+          originals.set(object, object.material);
+          object.material = Array.isArray(object.material)
+            ? object.material.map(warmupMaterial) : warmupMaterial(object.material);
+        }
+      });
+      if (lighting) lighting.visible = indoors;
+      renderer.shadowMap.enabled = indoors;
+      return renderer.compileAsync(objects, camera, scene);
+    } finally {
+      for (const [object, material] of originals) object.material = material;
+      if (lighting) lighting.visible = visible;
+      renderer.shadowMap.enabled = shadows;
+    }
+  }
+
+  function idle() {
+    return new Promise<void>(resolve => {
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(() => resolve(), { timeout: 100 });
+      } else {
+        window.setTimeout(resolve, 16);
+      }
+    });
+  }
+
+  async function prepareBackgrounds() {
+    if (preparing || stopped) return;
+    preparing = true;
+    while (!stopped && remaining.size) {
+      await idle();
+      if (stopped) return;
+      const preferred = preparationFor(requestedBackground);
+      const next = remaining.has(preferred) ? preferred : remaining.values().next().value!;
+      let objects: THREE.Object3D = scene;
+      try {
+        if (next !== "landscape") {
+          const place = places.get(next) ?? buildPlace(next);
+          if (next === "villas") objects = place;
+        }
+      } catch (error) {
+        console.error("场景模型未能创建", next, error);
+        remaining.delete(next);
+        if (preparationFor(requestedBackground) === next) {
+          requestedBackground = background;
+          callbacks.onBackgroundFailed(background);
+        }
+        continue;
+      }
+      try {
+        await idle();
+        if (stopped) return;
+        if (!prepared.size) await dissolve.prepare();
+        if (stopped) return;
+        // An indoor transition changes the lighting of both the live tree and
+        // the outgoing street. Warm both rigs before presenting the room.
+        await compileLighting(objects, false);
+        if (parlor) {
+          await idle();
+          if (stopped) return;
+          await compileLighting(objects, true);
+        }
+      } catch (error) {
+        if (stopped) return;
+        // Drivers without a working precompile path can still draw normally.
+        console.warn("场景材质将在首次绘制时准备", next, error);
+      }
+      prepared.add(next);
+      remaining.delete(next);
+      needsFrame = true;
+    }
+    preparing = false;
+  }
+
+  function applyBackground(next: Background, resetSpace: boolean) {
     background = next;
     if (activePlace) activePlace.visible = false;
     activePlace = places.get(next);
-    if (!activePlace && (next === "city" || next === "villas" || next === "living")) {
-      if (next === "living") {
-        parlor = createParlor();
-        activePlace = parlor.group;
-        parlor.lighting.traverse(object => object.layers.enable(TREE_LAYER));
-        scene.add(parlor.lighting);
-      } else {
-        activePlace = createNeighborhood(next);
-      }
-      scene.add(activePlace);
-      places.set(next, activePlace);
-    }
     if (activePlace) activePlace.visible = true;
     const indoors = next === "living";
     const street = next === "city" || next === "villas";
-    spaceFrom.copy(spaceMix);
-    spaceTo.set(Number(indoors), Number(street));
+    if (resetSpace) {
+      spaceFrom.copy(spaceMix);
+      spaceTo.set(Number(indoors), Number(street));
+    }
     if (!dissolve.active) {
       spaceMix.copy(spaceTo);
       positionCamera();
     }
     renderer.shadowMap.enabled = indoors || spaceMix.x > 0;
-    renderer.shadowMap.needsUpdate = indoors;
+    renderer.shadowMap.needsUpdate = indoors && !parlor?.shadow.map;
     winter.setBackground(next, activePlace);
+    callbacks.onBackgroundApplied(next);
     needsFrame = true;
   }
 
   function setBackground(next: Background) {
-    if (background === next) return;
-    const animate = !motion.matches && !document.hidden;
-    if (animate) dissolve.capture();
-    else dissolve.advance(0, true);
-    applyBackground(next);
-    if (animate) {
-      // Present the live tree again before returning control to the browser.
-      draw(previousTime || performance.now());
-      previousTime = 0;
+    requestedBackground = next;
+    const key = preparationFor(next);
+    if (!prepared.has(key)) {
+      remaining.add(key);
+      void prepareBackgrounds();
     }
+    needsFrame = true;
   }
 
   function setSnow(next: SnowSettings) {
@@ -161,7 +275,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   }
 
   function clearSnow() {
-    winter.clearSnow();
+    winter.clearSnow(requestedBackground);
     needsFrame = true;
   }
 
@@ -256,6 +370,12 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     }
     const dt = previousTime ? THREE.MathUtils.clamp((now - previousTime) / 1000, 0, .25) : 0;
     previousTime = now;
+    if (background !== requestedBackground && prepared.has(preparationFor(requestedBackground))) {
+      const changesArchitecture = !!activePlace || places.has(requestedBackground);
+      if (motion.matches) dissolve.advance(now, true);
+      else if (changesArchitecture) dissolve.capture(now);
+      applyBackground(requestedBackground, changesArchitecture || !dissolve.active);
+    }
     const goal = lightsOn ? 1 : 0;
     const formGoal = form === "fir" ? 0 : 1;
     const turning = Math.abs(targetAngle - tree.rotation.y) > .0001;
@@ -285,7 +405,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     winter.update(elapsed, progress * THREE.MathUtils.smoothstep(assembly, .15, .9),
       motion.matches, blend, (effectMix.x + effectMix.y) * blend);
     const { x: polar, y: sunset } = winter.backgroundMix;
-    const fraction = dissolve.advance(dt, motion.matches);
+    const fraction = dissolve.advance(now, motion.matches);
     if (!spaceMix.equals(spaceTo)) {
       spaceMix.lerpVectors(spaceFrom, spaceTo, fraction);
       if (fraction === 1) spaceMix.copy(spaceTo);
@@ -315,11 +435,13 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   };
   const onContextLost = (event: Event) => {
     event.preventDefault();
+    stopped = true;
     renderer.setAnimationLoop(null);
     callbacks.onContextLost();
   };
   const observer = new ResizeObserver(resize);
-  applyBackground(DEFAULT_BACKGROUND);
+  buildPlace("city");
+  applyBackground(DEFAULT_BACKGROUND, true);
   observer.observe(canvas);
   resize();
   callbacks.onSpin(spinning);
@@ -334,6 +456,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   canvas.addEventListener("keydown", keyDown);
   canvas.addEventListener("webglcontextlost", onContextLost);
   renderer.setAnimationLoop(draw);
+  void prepareBackgrounds();
 
   return {
     setForm,
@@ -344,6 +467,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     toggleLights,
     toggleSpin: () => setSpin(!spinning),
     dispose() {
+      stopped = true;
       renderer.setAnimationLoop(null);
       observer.disconnect();
       motion.removeEventListener("change", onMotionChange);
@@ -366,6 +490,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
       });
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
+      for (const material of warmupMaterials.values()) material.dispose();
       dissolve.dispose();
       winter.dispose();
       reflection.dispose();

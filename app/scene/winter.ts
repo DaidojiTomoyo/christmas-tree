@@ -152,7 +152,7 @@ function snowHeight(x: number, z: number) {
   return .016 + clearing * (.22 + drift) + rear * farHeight + middle * middleHeight - valley;
 }
 
-function createSnowfield(backdrop: THREE.Vector2, snowfall: ReturnType<typeof createSnowfall>, contacts: THREE.DataTexture) {
+function createSnowfields(backdrop: THREE.Vector2, snowfall: ReturnType<typeof createSnowfall>, contacts: THREE.DataTexture) {
   const terrain = new THREE.PlaneGeometry(250, 128, 294, 184);
   terrain.rotateX(-Math.PI / 2);
   terrain.translate(0, 0, -40);
@@ -162,7 +162,7 @@ function createSnowfield(backdrop: THREE.Vector2, snowfall: ReturnType<typeof cr
   }
   terrain.computeVertexNormals();
 
-  const material = new THREE.ShaderMaterial({
+  const parameters = {
     toneMapped: false,
     uniforms: {
       uLights: { value: 0 }, uParticles: { value: 0 }, uAurora: { value: 0 },
@@ -280,8 +280,11 @@ function createSnowfield(backdrop: THREE.Vector2, snowfall: ReturnType<typeof cr
         gl_FragColor.rgb += (hash(gl_FragCoord.xy) - .5) / 265.;
       }
     `,
-  });
-  return new THREE.Mesh(terrain, material);
+  };
+  const natural = new THREE.Mesh(terrain, new THREE.ShaderMaterial(parameters));
+  const built = new THREE.Mesh(terrain, new THREE.ShaderMaterial({ ...parameters, transparent: true, depthWrite: false }));
+  built.visible = false;
+  return [natural, built] as const;
 }
 
 // Small isolated stands give the snowbanks a sense of scale at the horizon.
@@ -348,33 +351,47 @@ export function createWinter(scene: THREE.Scene) {
   const targetBackdrop = new THREE.Vector2();
   const sky = createSky(backdrop);
   const snowfall = createSnowfall(random, snowHeight);
-  const contacts = createContactMap();
-  const snowfield = createSnowfield(backdrop, snowfall, contacts.texture);
+  const noContacts = createContactMap([]);
+  const contacts = new Map<"city" | "villas", THREE.DataTexture>();
+  function prepareContacts(value: "city" | "villas", place: THREE.Group) {
+    let texture = contacts.get(value);
+    if (!texture) {
+      texture = createContactMap(place.userData.snowContacts ?? []);
+      contacts.set(value, texture);
+    }
+    return texture;
+  }
+  const snowfields = createSnowfields(backdrop, snowfall, noContacts);
+  const [naturalSurface, builtSurface] = snowfields;
+  const surfaceUniforms = naturalSurface.material.uniforms;
   const pines = createDistantPines(random);
-  scene.add(sky, snowfield, pines, snowfall.flakes);
+  scene.add(sky, ...snowfields, pines, snowfall.flakes);
 
   let lastElapsed = 0;
   return {
     backgroundMix: backdrop,
     fallingSnow: snowfall.flakes,
+    prepareContacts,
     setSnow: snowfall.setSnow,
     clearSnow: snowfall.clear,
-    dispose() { snowfall.texture.dispose(); contacts.texture.dispose(); },
+    dispose() {
+      snowfall.texture.dispose();
+      noContacts.dispose();
+      for (const texture of contacts.values()) texture.dispose();
+      contacts.clear();
+    },
     setBackground(value: Background, place?: THREE.Group) {
       const built = value === "city" || value === "villas" || value === "living";
       const site = value === "living" ? 2 : Number(built);
       targetBackdrop.set(Number(value === "aurora"), Number(value === "sunset"));
       pines.visible = !built;
-      snowfield.material.uniforms.uSite.value = site;
-      snowfield.material.uniforms.uVillas.value = value === "villas";
+      naturalSurface.visible = !built;
+      builtSurface.visible = built;
+      surfaceUniforms.uSite.value = site;
+      surfaceUniforms.uVillas.value = value === "villas";
       if (value === "city" || value === "villas") {
-        streetLamps[value].forEach(([x,z,h],i) => snowfield.material.uniforms.uLamps.value[i].set(x,z,h));
-        contacts.bake(place?.userData.snowContacts ?? []);
-      }
-      if (snowfield.material.transparent !== built) {
-        snowfield.material.transparent = built;
-        snowfield.material.depthWrite = !built;
-        snowfield.material.needsUpdate = true;
+        streetLamps[value].forEach(([x,z,h],i) => surfaceUniforms.uLamps.value[i].set(x,z,h));
+        surfaceUniforms.uContacts.value = place ? prepareContacts(value, place) : noContacts;
       }
       snowfall.setLocation(value, site);
     },
@@ -389,9 +406,9 @@ export function createWinter(scene: THREE.Scene) {
       snowfall.update(reducedMotion ? 0 : dt, progress * (1 - aurora));
       sky.material.uniforms.uTime.value = elapsed;
       sky.material.uniforms.uParticles.value = particles;
-      snowfield.material.uniforms.uLights.value = progress;
-      snowfield.material.uniforms.uParticles.value = particles;
-      snowfield.material.uniforms.uAurora.value = aurora;
+      surfaceUniforms.uLights.value = progress;
+      surfaceUniforms.uParticles.value = particles;
+      surfaceUniforms.uAurora.value = aurora;
       pines.material.color.setRGB(
         (1 - .62 * particles) * (1 + .36 * backdrop.y),
         (1 - .54 * particles) * (1 + .14 * backdrop.x),

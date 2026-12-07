@@ -1,12 +1,12 @@
 import * as THREE from "three";
 
 export const TREE_LAYER = 1;
-const DURATION = .95;
+const DURATION_MS = 950;
 
 export function createBackgroundDissolve(renderer: THREE.WebGLRenderer, world: THREE.Scene, camera: THREE.Camera) {
   const size = new THREE.Vector2();
   let texture: THREE.FramebufferTexture | null = null;
-  let elapsed = DURATION;
+  let startedAt: number | null = null;
   const overlay = new THREE.Scene();
   const screenCamera = new THREE.Camera();
   const uniforms = {
@@ -42,7 +42,7 @@ export function createBackgroundDissolve(renderer: THREE.WebGLRenderer, world: T
     camera.layers.set(0);
     renderer.render(world, camera);
     camera.layers.mask = mask;
-    if (!texture || elapsed >= DURATION) return;
+    if (!texture || startedAt === null) return;
     renderer.getDrawingBufferSize(size);
     const scale = (size.x / size.y) / (texture.image.width / texture.image.height);
     uniforms.uvScale.value.set(Math.min(1, scale), Math.min(1, 1 / scale));
@@ -53,8 +53,11 @@ export function createBackgroundDissolve(renderer: THREE.WebGLRenderer, world: T
   }
 
   return {
-    get active() { return elapsed < DURATION; },
-    capture() {
+    get active() { return startedAt !== null; },
+    prepare() {
+      return renderer.compileAsync(overlay, screenCamera);
+    },
+    capture(now: number) {
       // An interrupted switch starts at the mixture currently on screen.
       renderBackdrop();
       renderer.getDrawingBufferSize(size);
@@ -65,22 +68,22 @@ export function createBackgroundDissolve(renderer: THREE.WebGLRenderer, world: T
         uniforms.previousFrame.value = texture;
       }
       renderer.copyFramebufferToTexture(texture);
-      elapsed = 0;
+      startedAt = now;
       uniforms.opacity.value = 1;
     },
-    advance(dt: number, reducedMotion: boolean) {
-      elapsed = reducedMotion ? DURATION : Math.min(DURATION, elapsed + dt);
-      const fraction = THREE.MathUtils.smootherstep(elapsed, 0, DURATION);
-      uniforms.opacity.value = 1 - fraction;
-      if (elapsed === DURATION && texture) {
-        texture.dispose();
-        texture = null;
-        uniforms.previousFrame.value = null;
+    advance(now: number, reducedMotion: boolean) {
+      if (startedAt === null) return 1;
+      if (reducedMotion || now - startedAt >= DURATION_MS) {
+        startedAt = null;
+        uniforms.opacity.value = 0;
+        return 1;
       }
+      const fraction = THREE.MathUtils.smootherstep(now - startedAt, 0, DURATION_MS);
+      uniforms.opacity.value = 1 - fraction;
       return fraction;
     },
     render() {
-      if (elapsed >= DURATION) {
+      if (startedAt === null) {
         renderer.render(world, camera);
         return;
       }

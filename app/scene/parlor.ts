@@ -301,7 +301,7 @@ export function createParlor() {
   for(const geometry of [cube,rod,sphere,soft,shade,limbs]) geometry.dispose();
   const lamps = [hearthLight, readingLight, roomLight].map(light => ({ light, intensity: light.intensity }));
   return {
-    group, lighting,
+    group, lighting, shadow: roomLight.shadow,
     setLightLevel(level: number) {
       lighting.visible = level > 0;
       for (const lamp of lamps) lamp.light.intensity = lamp.intensity * level;

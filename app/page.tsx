@@ -12,6 +12,7 @@ export default function Home() {
   const [light, setLight] = useState<LightState>("dark");
   const [form, setForm] = useState<TreeForm>("fir");
   const [background, setBackground] = useState<Background>(DEFAULT_BACKGROUND);
+  const [renderedBackground, setRenderedBackground] = useState<Background>(DEFAULT_BACKGROUND);
   const [assembling, setAssembling] = useState(true);
   const [spinning, setSpinning] = useState(false);
   const lit = light === "lit" || light === "lighting";
@@ -22,6 +23,8 @@ export default function Home() {
     import("./scene/scene").then(({ createScene }) => {
       if (!active || !canvas.current) return;
       scene.current = createScene(canvas.current, {
+        onBackgroundApplied: setRenderedBackground,
+        onBackgroundFailed: setBackground,
         onLight: setLight,
         onForm: setForm,
         onAssembling: setAssembling,
@@ -48,6 +51,8 @@ export default function Home() {
       <canvas
         ref={canvas}
         className="woodland"
+        data-background={renderedBackground}
+        aria-busy={status === "loading" || background !== renderedBackground}
         tabIndex={status === "ready" ? 0 : -1}
         role="group"
         aria-label="可旋转的三维圣诞树。左右拖动或按左右方向键，环绕查看整棵树。"
@@ -65,7 +70,7 @@ export default function Home() {
           <div className="caption-strip" role="group" aria-label="圣诞树控制">
             <SceneOptions form={form} background={background}
               onForm={value => scene.current?.setForm(value)}
-              onBackground={value => { scene.current?.setBackground(value); setBackground(value); }}
+              onBackground={value => { setBackground(value); scene.current?.setBackground(value); }}
               onSnow={value => scene.current?.setSnow(value)}
               onClearSnow={() => scene.current?.clearSnow()} />
             <div className="playback" role="group" aria-label="场景操作">
