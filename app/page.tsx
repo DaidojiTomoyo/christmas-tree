@@ -1,69 +1,100 @@
-import Image from "next/image";
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { createScene, LightState } from "./scene/scene";
+import { DEFAULT_BACKGROUND, type Background, type TreeForm } from "./scene/settings";
+import SceneOptions from "./scene-options";
 
 export default function Home() {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const scene = useRef<ReturnType<typeof createScene> | null>(null);
+  const [status, setStatus] = useState<"loading" | "ready" | "unavailable">("loading");
+  const [light, setLight] = useState<LightState>("dark");
+  const [form, setForm] = useState<TreeForm>("fir");
+  const [background, setBackground] = useState<Background>(DEFAULT_BACKGROUND);
+  const [assembling, setAssembling] = useState(true);
+  const [spinning, setSpinning] = useState(false);
+  const lit = light === "lit" || light === "lighting";
+  const showGreeting = light === "lit" && !assembling;
+
+  useEffect(() => {
+    let active = true;
+    import("./scene/scene").then(({ createScene }) => {
+      if (!active || !canvas.current) return;
+      scene.current = createScene(canvas.current, {
+        onLight: setLight,
+        onForm: setForm,
+        onAssembling: setAssembling,
+        onSpin: setSpinning,
+        onContextLost: () => setStatus("unavailable"),
+      });
+      setStatus("ready");
+    }).catch((error: unknown) => {
+      if (active) {
+        console.error("圣诞树的三维场景未能初始化", error);
+        setStatus("unavailable");
+      }
+    });
+    return () => {
+      active = false;
+      scene.current?.dispose();
+      scene.current = null;
+    };
+  }, []);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <main className="night" data-status={status} data-light={light} data-form={form} data-background={background}
+      data-assembling={assembling} aria-label="雪夜圣诞树">
+      <canvas
+        ref={canvas}
+        className="woodland"
+        tabIndex={status === "ready" ? 0 : -1}
+        role="group"
+        aria-label="可旋转的三维圣诞树。左右拖动或按左右方向键，环绕查看整棵树。"
+        aria-keyshortcuts="ArrowLeft ArrowRight"
+      />
+
+      {status === "ready" ? (
+        <footer className="scene-panel">
+          <div className="stage-caption">
+            <div className="greeting" aria-live="polite" aria-atomic="true">
+              {showGreeting && <div><h1>圣诞快乐</h1><p>愿你今夜有光，也有暖意。</p></div>}
+            </div>
+            {!showGreeting && <p className="scene-hint">左右拖动，360° 环视</p>}
+          </div>
+          <div className="caption-strip" role="group" aria-label="圣诞树控制">
+            <SceneOptions form={form} background={background}
+              onForm={value => scene.current?.setForm(value)}
+              onBackground={value => { scene.current?.setBackground(value); setBackground(value); }}
+              onSnow={value => scene.current?.setSnow(value)}
+              onClearSnow={() => scene.current?.clearSnow()} />
+            <div className="playback" role="group" aria-label="场景操作">
+              <button type="button" className="light-button" aria-label={lit ? "熄灯" : "点亮星星"} aria-pressed={lit}
+                onClick={() => scene.current?.toggleLights()}>
+                <i className="icon star-icon" aria-hidden="true" /><span>{lit ? "熄灯" : "点亮星星"}</span>
+              </button>
+              <button type="button" className="playback-button" aria-label="自动旋转" aria-pressed={spinning}
+                title={spinning ? "暂停自动旋转" : "开启自动旋转"} onClick={() => scene.current?.toggleSpin()}>
+                <i className={`icon ${spinning ? "pause-icon" : "rotate-icon"}`} aria-hidden="true" />
+                <span>{spinning ? "暂停旋转" : "自动旋转"}</span>
+              </button>
+              <button type="button" className="playback-button" aria-label="重播成树动画" title="重播成树动画"
+                onClick={() => scene.current?.replay()}>
+                <i className="icon replay-icon" aria-hidden="true" /><span>重播</span>
+              </button>
+            </div>
+          </div>
+        </footer>
+      ) : (
+        <div className="status" role="status">
+          {status === "loading" ? "正在布置圣诞树…" : (
+            <>
+              <p>三维场景未能显示。请确认浏览器已启用图形加速。</p>
+              <button type="button" onClick={() => window.location.reload()}>重新载入</button>
+            </>
+          )}
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+      )}
+    </main>
   );
 }
