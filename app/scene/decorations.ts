@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { makeBeadGarland, makeRibbon } from "./ribbons";
-import { DEFAULT_LIGHT_PALETTE, type LightPalette } from "./settings";
+import { DEFAULT_LIGHT_PALETTE, DEFAULT_LIGHT_PATTERN, type LightPalette, type LightPattern } from "./settings";
 
 const TAU = Math.PI * 2;
 export const STAR_HEIGHT = 5.74;
@@ -581,7 +581,7 @@ function makeHalos(
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { progress: { value: 0 }, elapsed: { value: 0 }, coreWhite: { value: 0.62 }, haloGain: { value: 1.0 } },
+    uniforms: { progress: { value: 0 }, elapsed: { value: 0 }, coreWhite: { value: 0.62 }, haloGain: { value: 1.0 }, pattern: { value: 0 } },
     vertexShader: `
       attribute vec3 center;
       attribute vec3 haloTint;
@@ -591,6 +591,7 @@ function makeHalos(
       uniform float progress;
       uniform float elapsed;
       uniform float haloGain;
+      uniform float pattern;
       varying vec2 local;
       varying vec3 vTint;
       varying float power;
@@ -600,16 +601,38 @@ function makeHalos(
         vTint = haloTint;
         vKind = haloKind;
         float on = smoothstep(ignition, ignition + 0.068, progress);
-        float flash = exp(-pow((progress - (ignition + 0.05)) * 18.0, 2.0)) * step(0.001, progress) * (1.0 - smoothstep(0.96, 1.0, progress));
+        float flash = exp(-pow((progress - (ignition + 0.05)) * 16.0, 2.0)) * step(0.001, progress) * (1.0 - smoothstep(0.96, 1.0, progress));
         float phase = ignition * 97.3 + center.x * 13.7 + center.z * 19.1;
-        float twinkle = 0.84 + 0.16 * sin(elapsed * (1.9 + fract(phase) * 2.4) + phase);
+        float twinkle = 0.80 + 0.24 * sin(elapsed * (2.1 + fract(phase) * 2.6) + phase);
+        float patternScale = 1.0;
+
         if (haloKind > 1.5) {
-          twinkle = 0.90 + 0.10 * sin(elapsed * 2.1);
-        } else if (haloKind > 0.5) {
-          twinkle = 0.72 + 0.28 * pow(0.5 + 0.5 * sin(elapsed * 3.1 + phase), 2.0);
+          twinkle = 0.90 + 0.14 * sin(elapsed * 2.4);
+          if (pattern > 2.5) twinkle = 0.85 + 0.35 * pow(0.5 + 0.5 * sin(elapsed * 3.6), 2.0);
+        } else if (pattern < 0.5) {
+          // 0: Classic gentle breathing & crisp accent glints
+          if (haloKind > 0.5) twinkle = 0.62 + 0.55 * pow(0.5 + 0.5 * sin(elapsed * 3.4 + phase), 2.2);
+        } else if (pattern < 1.5) {
+          // 1: Dramatic climbing spiral cascade wave from skirt to star
+          float climb = 0.5 + 0.5 * sin((1.0 - ignition) * 22.0 - elapsed * 4.8);
+          float wave = pow(climb, 2.6);
+          twinkle = 0.30 + 1.25 * wave;
+          patternScale = 0.86 + 0.42 * wave;
+        } else if (pattern < 2.5) {
+          // 2: Lively dancing starfield sparkle bursts
+          float burst = pow(0.5 + 0.5 * sin(elapsed * (4.6 + fract(phase * 1.7) * 4.2) + phase * 3.1), 5.0);
+          twinkle = 0.28 + 1.55 * burst;
+          patternScale = 0.82 + 0.52 * burst;
+        } else {
+          // 3: Theatrical rhythmic double-heartbeat pulse across tiers
+          float tierWave = 0.5 + 0.5 * sin(elapsed * 3.8 - center.y * 1.35);
+          float beat = pow(tierWave, 2.2);
+          twinkle = 0.42 + 1.12 * beat;
+          patternScale = 0.90 + 0.34 * beat;
         }
-        power = on * twinkle + flash * (haloKind > 1.5 ? 0.55 : 0.24);
-        float scale = diameter * (haloKind > 1.5 ? 1.0 : haloGain) * (1.0 + flash * (haloKind > 1.5 ? 0.34 : 0.22));
+
+        power = on * twinkle + flash * (haloKind > 1.5 ? 0.85 : 0.38);
+        float scale = diameter * (haloKind > 1.5 ? 1.0 : haloGain) * patternScale * (1.0 + flash * (haloKind > 1.5 ? 0.48 : 0.28));
         vec4 eye = modelViewMatrix * vec4(center, 1.0);
         eye.xy += position.xy * scale;
         gl_Position = projectionMatrix * eye;
@@ -623,23 +646,24 @@ function makeHalos(
       void main() {
         float r = dot(local, local);
         if (r >= 1.0) discard;
-        float fade = 1.0 - smoothstep(0.62, 1.0, r);
+        float fade = 1.0 - smoothstep(0.46, 0.96, r);
         float core = exp(-r * 62.0);
         float inner = exp(-r * 11.5);
-        float outer = exp(-r * 3.8);
+        float outer = exp(-r * 4.0);
         float glow = 0.32 * outer + 0.52 * inner + 0.96 * core;
         if (vKind > 1.5) {
-          // Regal topper 4-point diffraction flare + soft diagonal secondary rays
+          // Regal topper 4-point diffraction flare + soft diagonal secondary rays + subtle ring
           vec2 a = abs(local);
-          float hRay = exp(-a.y * 26.0) * exp(-a.x * 3.1);
-          float vRay = exp(-a.x * 26.0) * exp(-a.y * 3.4);
+          float hRay = exp(-a.y * 28.0) * exp(-a.x * 3.0);
+          float vRay = exp(-a.x * 28.0) * exp(-a.y * 3.2);
           vec2 d = abs(mat2(0.7071, -0.7071, 0.7071, 0.7071) * local);
-          float diag = (exp(-d.y * 36.0) * exp(-d.x * 6.2) + exp(-d.x * 36.0) * exp(-d.y * 6.2)) * 0.42;
-          glow = 0.34 * outer + 0.46 * inner + 0.68 * core + 0.54 * (hRay + vRay) + diag;
+          float diag = (exp(-d.y * 36.0) * exp(-d.x * 7.5) + exp(-d.x * 36.0) * exp(-d.y * 7.5)) * 0.44;
+          float haloRing = exp(-pow((sqrt(r) - 0.36) * 14.0, 2.0)) * 0.14;
+          glow = 0.36 * outer + 0.50 * inner + 0.74 * core + 0.64 * (hRay + vRay) + diag + haloRing;
         } else if (vKind > 0.5) {
           // Subtle crisp sparkle cross on accent bulbs
           vec2 a = abs(local);
-          float ray = (exp(-a.y * 26.0) * exp(-a.x * 4.8) + exp(-a.x * 26.0) * exp(-a.y * 4.8)) * 0.38;
+          float ray = (exp(-a.y * 24.0) * exp(-a.x * 4.2) + exp(-a.x * 24.0) * exp(-a.y * 4.2)) * 0.46;
           glow += ray;
         }
         float whiten = vKind > 1.5 ? 0.68 : coreWhite;
@@ -872,7 +896,7 @@ export function createDecorations(tips: THREE.Vector3[], fir: THREE.Group) {
 
   centers.push(new THREE.Vector3(0, STAR_HEIGHT, 0));
   ignition.push(0);
-  diameters.push(1.18);
+  diameters.push(1.54);
   kinds[count] = 2;
 
   const haloTints = new Float32Array((count + 1) * 3);
@@ -937,11 +961,17 @@ export function createDecorations(tips: THREE.Vector3[], fir: THREE.Group) {
   }
 
   applyPalette(DEFAULT_LIGHT_PALETTE);
+  function setPattern(next: LightPattern) {
+    halos.material.uniforms.pattern.value =
+      next === "cascade" ? 1 : next === "sparkle" ? 2 : next === "pulse" ? 3 : 0;
+  }
+  setPattern(DEFAULT_LIGHT_PATTERN);
 
   let previousProgress = -1;
   return {
     group,
     setPalette: applyPalette,
+    setPattern,
     getLightColor() {
       return PALETTE_LIGHT_COLORS[palette];
     },

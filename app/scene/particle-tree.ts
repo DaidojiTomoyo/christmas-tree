@@ -265,16 +265,16 @@ export function createParticleTree(tips: THREE.Vector3[]) {
         color *= 1. + ignition * luminous * .62;
 
         // Triple-tone polar aurora silk (deep sapphire -> vivid emerald-mint -> violet-magenta crest)
-        float violetBand = smoothstep(.42, .92, sin(height * 9.5 + angle * 1.5 - clock * .7) * .5 + .5) * (.35 + .65 * height);
-        vec3 ice = mix(vec3(.028, .22, .48), vec3(.14, 1.0, .64), crest);
-        ice = mix(ice, vec3(.58, .36, .98), violetBand * .46 * (1. - crest * .45));
-        ice = mix(ice, vec3(.78, 1.0, 1.0), crest * (.24 + .58 * luminous));
-        ice *= .78 + .22 * traits.x + .25 * luminous + .40 * ignition;
+        float violetBand = smoothstep(.36, .88, sin(height * 9.5 + angle * 1.5 - clock * .85) * .5 + .5) * (.38 + .62 * height);
+        vec3 ice = mix(vec3(.028, .22, .52), vec3(.14, 1.0, .68), crest);
+        ice = mix(ice, vec3(.68, .34, 1.0), violetBand * .58 * (1. - crest * .40));
+        ice = mix(ice, vec3(.82, 1.0, 1.0), crest * (.26 + .62 * luminous));
+        ice *= .84 + .24 * traits.x + .28 * luminous + .46 * ignition;
         color = mix(color, ice, aurora * (1. - star));
 
-        bright = luminous * (.38 + .58 * ignition) + arrival;
-        glint = step(.989, traits.x) * (1. - star) * (1. - eddy) * (.45 + .55 * pulse);
-        color = mix(color, mix(vec3(1., .80, .42), vec3(.80, 1., 1.), max(aurora, isCool)), glint * .86);
+        bright = luminous * (.42 + .65 * ignition) + arrival;
+        glint = step(.982, traits.x) * (1. - star) * (1. - eddy) * (.48 + .52 * pulse);
+        color = mix(color, mix(vec3(1., .82, .44), vec3(.82, 1., 1.), max(aurora, isCool)), glint * .90);
         color = mix(color, vec3(.70, .92, 1.0) * (.76 + .24 * traits.y + .28 * ignition), frost * star);
         color = mix(color, vec3(.72, .94, 1.0) * (.72 + .26 * ignition), isCool * star * .82);
 

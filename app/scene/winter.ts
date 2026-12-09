@@ -28,6 +28,9 @@ function createSky(backdrop: THREE.Vector2) {
       uBackdrop: { value: backdrop },
       uTime: { value: 0 },
       uMotion: { value: 1 },
+      uMeteorShower: { value: 0 },
+      uFlashEnergy: { value: 0 },
+      uFlashColor: { value: new THREE.Color(1.0, 0.76, 0.36) },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -38,7 +41,8 @@ function createSky(backdrop: THREE.Vector2) {
     `,
     fragmentShader: `
       varying vec2 vUv;
-      uniform float uParticles, uAspect, uTime, uMotion;
+      uniform float uParticles, uAspect, uTime, uMotion, uMeteorShower, uFlashEnergy;
+      uniform vec3 uFlashColor;
       uniform vec2 uBackdrop;
       ${noiseGLSL}
 
@@ -48,33 +52,44 @@ function createSky(backdrop: THREE.Vector2) {
         vec2 center = .13 + .74 * vec2(hash(cell + 7.8), hash(cell + 5.7));
         float dist = length(fract(p) - center);
         float aa = max(fwidth(p.y), .007);
-        float radius = .009 + .023 * chance;
+        float radius = .009 + .024 * chance;
         float core = (1. - smoothstep(radius - aa * .4, radius + aa * .9, dist))
                    * smoothstep(1. - density, 1., chance);
         float phase = hash(cell + 19.3) * 6.28318;
-        float twinkle = mix(1., .64 + .36 * sin(time * (1.2 + 2.2 * hash(cell + 4.9)) + phase), uMotion);
+        float twinkle = mix(1., .58 + .42 * sin(time * (1.3 + 2.4 * hash(cell + 4.9)) + phase), uMotion);
         float temp = hash(cell + 11.7);
         vec3 hue = mix(vec3(.78, .88, 1.0), vec3(1.0, .92, .74), temp);
         return hue * core * twinkle;
       }
 
-      float shootingStar(vec2 screen, float time) {
-        if (uMotion < .5 || time <= 0.) return 0.;
-        float cycle = floor(time / 13.5);
-        float local = mod(time, 13.5);
+      float meteorChannel(vec2 screen, float time, float period, float offset, float seedShift) {
+        float shifted = time + offset;
+        float cycle = floor(shifted / period);
+        float local = mod(shifted, period);
         if (local > 1.05) return 0.;
         float u = local / 1.05;
-        vec2 origin = vec2((.22 + .56 * hash(vec2(cycle, 1.7))) * uAspect, .84 + .12 * hash(vec2(cycle, 4.3)));
-        float dirSign = hash(vec2(cycle, 9.1)) > .5 ? 1. : -1.;
-        vec2 dir = normalize(vec2(dirSign * .88, -.47));
-        vec2 head = origin + dir * (u * .34);
+        vec2 origin = vec2((.14 + .72 * hash(vec2(cycle + seedShift, 1.7))) * uAspect, .82 + .16 * hash(vec2(cycle + seedShift, 4.3)));
+        float dirSign = hash(vec2(cycle + seedShift, 9.1)) > .5 ? 1. : -1.;
+        vec2 dir = normalize(vec2(dirSign * (.84 + .12 * hash(vec2(cycle, seedShift))), -.44 - .16 * hash(vec2(seedShift, cycle))));
+        vec2 head = origin + dir * (u * .42);
         vec2 rel = screen - head;
         float along = dot(rel, -dir);
         float across = abs(dot(rel, vec2(-dir.y, dir.x)));
-        float tail = smoothstep(.13, 0., along) * step(0., along);
-        float line = exp(-across * 950.) * tail;
+        float tail = smoothstep(.18, 0., along) * step(0., along);
+        float headGlow = exp(-dot(rel, rel) * 14000.) * 1.4;
+        float line = exp(-across * 820.) * tail + headGlow;
         float env = sin(u * 3.14159);
-        return line * env * 1.15;
+        return line * env * 1.3;
+      }
+
+      float shootingStar(vec2 screen, float time) {
+        if (uMotion < .5 || time <= 0.) return 0.;
+        float m = meteorChannel(screen, time, mix(12.0, 3.1, uMeteorShower), 0., 1.0);
+        if (uMeteorShower > .5) {
+          m += meteorChannel(screen, time, 3.7, 1.3, 17.0);
+          m += meteorChannel(screen, time, 4.3, 2.6, 39.0);
+        }
+        return m;
       }
 
       vec3 curtain(float longitude, float altitude, float phase, vec3 lowHue, vec3 highHue) {
@@ -141,40 +156,44 @@ function createSky(backdrop: THREE.Vector2) {
         color *= 1. - uBackdrop.x - uBackdrop.y;
 
         if (uBackdrop.x > 0.) {
-          vec3 polar = mix(vec3(.0024, .0038, .025), vec3(.014, .078, .106), dusk);
-          polar += starlight * .76 * smoothstep(.46, .88, vUv.y);
-          polar += vec3(.75, 1.0, .92) * meteor * smoothstep(.56, .82, vUv.y);
+          vec3 polar = mix(vec3(.0022, .0038, .028), vec3(.014, .084, .118), dusk);
+          polar += starlight * .82 * smoothstep(.45, .88, vUv.y);
+          polar += vec3(.78, 1.0, .94) * meteor * smoothstep(.52, .80, vUv.y);
           float longitude = (vUv.x - .50) * max(uAspect, 1.06);
-          polar += .44 * curtain(longitude * .74 - 1.05, vUv.y + .09, 2.3, vec3(.016, .48, .32), vec3(.34, .11, .56));
-          polar += curtain(longitude + .30, vUv.y, .35, vec3(.020, .62, .34), vec3(.28, .09, .52));
-          polar += .32 * curtain(longitude * 1.15 - .22, vUv.y - .04, 4.7, vec3(.08, .42, .56), vec3(.48, .14, .46));
-          color += polar * uBackdrop.x * mix(1., .78, uParticles);
+          polar += .52 * curtain(longitude * .74 - 1.05, vUv.y + .085, 2.3, vec3(.018, .54, .36), vec3(.42, .12, .68));
+          polar += 1.16 * curtain(longitude + .30, vUv.y, .35, vec3(.022, .68, .38), vec3(.34, .10, .62));
+          polar += .40 * curtain(longitude * 1.15 - .22, vUv.y - .04, 4.7, vec3(.09, .48, .64), vec3(.58, .15, .54));
+          color += polar * uBackdrop.x * mix(1., .82, uParticles);
         }
 
         if (uBackdrop.y > 0.) {
           vec2 sun = (vUv - vec2(.22, .646)) * vec2(uAspect, 1.);
           float solarDistance = length(sun);
-          vec3 zenith = vec3(.024, .028, .096);
-          vec3 roseMid = vec3(.58, .21, .21);
-          vec3 goldLow = vec3(.84, .41, .17);
-          vec3 evening = mix(zenith, roseMid, 1. - smoothstep(.52, 1.06, vUv.y));
-          evening = mix(evening, goldLow, exp(-abs(vUv.y - .56) * 8.2) * .62);
-          float warmBank = exp(-abs(vUv.y - .585) * 9.5);
-          evening += vec3(.34, .148, .034) * warmBank;
-          // Emerging twilight stars high in the amethyst zenith
-          evening += starlight * .34 * smoothstep(.78, .98, vUv.y);
-          // Backlit rose-purple cirrus clouds with warm golden silver-lining toward the sun
+          vec3 zenith = vec3(.024, .026, .098);
+          vec3 roseMid = vec3(.62, .22, .22);
+          vec3 goldLow = vec3(.90, .44, .16);
+          vec3 evening = mix(zenith, roseMid, 1. - smoothstep(.50, 1.06, vUv.y));
+          evening = mix(evening, goldLow, exp(-abs(vUv.y - .56) * 7.8) * .68);
+          float warmBank = exp(-abs(vUv.y - .585) * 9.2);
+          evening += vec3(.38, .165, .036) * warmBank;
+          // Emerging twilight stars & optional meteor streaks in the amethyst zenith
+          evening += starlight * .42 * smoothstep(.74, .98, vUv.y);
+          evening += vec3(1., .92, .78) * meteor * uMeteorShower * smoothstep(.66, .90, vUv.y);
+          // Backlit rose-purple cirrus clouds with molten golden lining toward the sun
           float cirrus = smoothstep(.40, .77, clouds) * cloudBand;
           float rimSun = smoothstep(.38, .60, clouds) * (1. - smoothstep(.60, .82, clouds)) * cloudBand;
-          float sunNear = exp(-solarDistance * 2.8);
-          evening = mix(evening, vec3(.18, .095, .155), cirrus * .68);
-          evening += vec3(.88, .46, .16) * rimSun * (.22 + .78 * sunNear);
-          evening += vec3(.52, .22, .052) * exp(-solarDistance * 7.8);
-          evening += vec3(.32, .14, .038) * exp(-solarDistance * 2.6) * .45;
-          float rim = 1. - smoothstep(.0205 - edge, .0205 + edge, solarDistance);
-          evening = mix(evening, vec3(1., .90, .62), rim * (1. - .38 * cirrus));
-          color += evening * uBackdrop.y * mix(1., .74, uParticles);
+          float sunNear = exp(-solarDistance * 2.6);
+          evening = mix(evening, vec3(.19, .095, .165), cirrus * .68);
+          evening += vec3(.98, .52, .18) * rimSun * (.26 + .82 * sunNear);
+          evening += vec3(.58, .24, .056) * exp(-solarDistance * 7.4);
+          evening += vec3(.36, .16, .042) * exp(-solarDistance * 2.4) * .50;
+          float rim = 1. - smoothstep(.021 - edge, .021 + edge, solarDistance);
+          evening = mix(evening, vec3(1., .92, .66), rim * (1. - .35 * cirrus));
+          color += evening * uBackdrop.y * mix(1., .76, uParticles);
         }
+
+        // Subtle atmospheric sky illumination from live exploding fireworks
+        color += uFlashColor * uFlashEnergy * .11 * smoothstep(.42, .94, vUv.y);
 
         gl_FragColor = vec4(color, 1.);
         #include <colorspace_fragment>
@@ -227,6 +246,8 @@ function createSnowfields(backdrop: THREE.Vector2, snowfall: ReturnType<typeof c
       uFrost: { value: 0 },
       uTime: { value: 0 },
       uTreeColor: { value: new THREE.Color(1.0, 0.54, 0.18) },
+      uFlashEnergy: { value: 0 },
+      uFlashColor: { value: new THREE.Color(1.0, 0.76, 0.36) },
       uBackdrop: { value: backdrop },
       uSettled: { value: snowfall.texture },
       uSnowpack: snowfall.mean,
@@ -248,8 +269,8 @@ function createSnowfields(backdrop: THREE.Vector2, snowfall: ReturnType<typeof c
     `,
     fragmentShader: `
       varying vec3 vGround, vNormal;
-      uniform float uLights, uParticles, uAurora, uFrost, uTime;
-      uniform vec3 uTreeColor;
+      uniform float uLights, uParticles, uAurora, uFrost, uTime, uFlashEnergy;
+      uniform vec3 uTreeColor, uFlashColor;
       uniform vec2 uBackdrop;
       uniform bool uVillas;
       uniform sampler2D uContacts;
@@ -336,13 +357,14 @@ function createSnowfields(backdrop: THREE.Vector2, snowfall: ReturnType<typeof c
         vec3 warmOrCool = uTreeColor * .32;
         vec3 reflection = mix(warmOrCool, vec3(.055, .21, .24), uAurora);
         reflection = mix(reflection, vec3(.12, .24, .34), uFrost * .65);
-        snow += (uLights * 1.15 + .22 * uParticles) * bounce * reflection;
+        snow += (uLights * 1.38 + .26 * uParticles) * bounce * reflection;
 
         // Delicate luminous center aura right underneath glowing particle/firefly/crystal trees
-        float centerAura = uParticles * exp(-1.15 * radius2) * (.22 + .52 * uLights);
-        vec3 auraHue = mix(uTreeColor * .30, vec3(.08, .28, .28), uAurora);
-        auraHue = mix(auraHue, vec3(.16, .34, .48), uFrost);
+        float centerAura = uParticles * exp(-1.10 * radius2) * (.26 + .58 * uLights);
+        vec3 auraHue = mix(uTreeColor * .34, vec3(.09, .32, .32), uAurora);
+        auraHue = mix(auraHue, vec3(.18, .38, .54), uFrost);
         snow += centerAura * auraHue;
+        snow += uFlashColor * uFlashEnergy * .085 * (.5 + .5 * light);
 
         // Apply snow crystal sparkles boosted by nearby tree light
         vec3 sparkColor = mix(vec3(.65, .78, .92), uTreeColor + vec3(.35), clamp(uLights * exp(-.22 * radius2), 0., 1.));
@@ -542,6 +564,9 @@ export function createWinter(scene: THREE.Scene) {
       aurora: number,
       frost = 0,
       treeColor: THREE.Color = defaultWarm,
+      meteorShower = false,
+      flashEnergy = 0,
+      flashColor: THREE.Color = defaultWarm,
     ) {
       const dt = Math.max(0, elapsed - lastElapsed);
       lastElapsed = elapsed;
@@ -560,6 +585,9 @@ export function createWinter(scene: THREE.Scene) {
       sky.material.uniforms.uTime.value = elapsed;
       sky.material.uniforms.uParticles.value = particles;
       sky.material.uniforms.uMotion.value = reducedMotion ? 0 : 1;
+      sky.material.uniforms.uMeteorShower.value = meteorShower ? 1 : 0;
+      sky.material.uniforms.uFlashEnergy.value = flashEnergy;
+      sky.material.uniforms.uFlashColor.value.copy(flashColor);
 
       for (const u of [surfaceUniforms, builtUniforms]) {
         u.uLights.value = progress;
@@ -570,6 +598,8 @@ export function createWinter(scene: THREE.Scene) {
         u.uSnowpack.value = snowfall.mean.value;
         u.uBackdrop.value.copy(backdrop);
         u.uTreeColor.value.copy(treeColor);
+        u.uFlashEnergy.value = flashEnergy;
+        u.uFlashColor.value.copy(flashColor);
       }
 
       pines.material.color.setRGB(

@@ -8,17 +8,23 @@ import { createWinter } from "./winter";
 import { createNeighborhood } from "./neighborhoods";
 import { createParlor } from "./parlor";
 import { createBackgroundDissolve, TREE_LAYER } from "./background-dissolve";
+import { createFireworks } from "./fireworks";
+import { createMagicEffects } from "./magic-effects";
 import {
   DEFAULT_BACKGROUND,
   DEFAULT_LIGHT_PALETTE,
+  DEFAULT_LIGHT_PATTERN,
+  DEFAULT_MAGIC,
   type Background,
   type LightPalette,
+  type LightPattern,
+  type MagicSettings,
   type SnowSettings,
   type TreeForm,
 } from "./settings";
 
 export type LightState = "dark" | "lighting" | "lit" | "dimming";
-export type { TreeForm, LightPalette } from "./settings";
+export type { TreeForm, LightPalette, LightPattern, MagicSettings } from "./settings";
 type Callbacks = {
   onBackgroundApplied: (value: Background) => void;
   onBackgroundFailed: (current: Background) => void;
@@ -26,6 +32,7 @@ type Callbacks = {
   onSpin: (active: boolean) => void;
   onForm: (form: TreeForm) => void;
   onPalette: (palette: LightPalette) => void;
+  onPattern: (pattern: LightPattern) => void;
   onAssembling: (active: boolean) => void;
   onContextLost: () => void;
 };
@@ -40,13 +47,13 @@ type AtmosphereUpdater = (
 export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  renderer.toneMappingExposure = 1.14;
   // The lamp and architecture are stationary. The room needs one shadow bake.
   renderer.shadowMap.autoUpdate = false;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 140);
+  const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 145);
   camera.layers.enable(TREE_LAYER);
   const dissolve = createBackgroundDissolve(renderer, scene, camera);
 
@@ -58,13 +65,23 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   scene.environment = reflection.texture;
   scene.environmentIntensity = .58;
 
-  const skyLight = new THREE.HemisphereLight(0xc5daf3, 0x62776b, .96);
-  const moon = new THREE.DirectionalLight(0xe5effc, 2.05);
+  const skyLight = new THREE.HemisphereLight(0xc5daf3, 0x62776b, .94);
+  const moon = new THREE.DirectionalLight(0xe5effc, 2.02);
   moon.position.set(4.8, 7.5, -3.4);
-  const fill = new THREE.DirectionalLight(0xc6d6e8, 1.48);
+  const fill = new THREE.DirectionalLight(0xc6d6e8, 1.44);
   fill.position.set(-4.2, 5.2, 5.5);
-  scene.add(skyLight, moon, fill);
-  for (const light of [skyLight, moon, fill]) light.layers.enable(TREE_LAYER);
+
+  // Real-time PBR tree lights stay permanently in the scene (intensity 0 when dark)
+  // so glass ornaments, gold edges, and gifts catch live specular highlights without shader recompiles.
+  const treeHeartLight = new THREE.PointLight(0xffad52, 0, 12.5, 1.85);
+  treeHeartLight.position.set(0, 2.75, 1.45);
+  const starPointLight = new THREE.PointLight(0xffcf72, 0, 9.5, 1.85);
+  starPointLight.position.set(0, 5.74, 0.55);
+
+  scene.add(skyLight, moon, fill, treeHeartLight, starPointLight);
+  for (const light of [skyLight, moon, fill, treeHeartLight, starPointLight]) {
+    light.layers.enable(TREE_LAYER);
+  }
 
   const exteriorSky = skyLight.color.clone();
   const exteriorGround = skyLight.groundColor.clone();
@@ -79,6 +96,16 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
 
   const winter = createWinter(scene);
   winter.fallingSnow.layers.set(TREE_LAYER);
+
+  // Fireworks sit on layer 0 so the parlor wall naturally masks them to the French window!
+  const fireworks = createFireworks();
+  scene.add(fireworks.points);
+
+  // Magic effects sit on TREE_LAYER so ribbons, aura, shockwaves & cursor dust stay sharp over dissolves.
+  const magicEffects = createMagicEffects();
+  magicEffects.group.traverse(object => object.layers.set(TREE_LAYER));
+  scene.add(magicEffects.group);
+
   const places = new Map<Background, THREE.Group>();
   let activePlace: THREE.Group | undefined;
   let parlor: ReturnType<typeof createParlor> | undefined;
@@ -117,25 +144,33 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   let targetAngle = 0;
   let progress = 0;
   let lightsOn = false;
+  let ignitionWaveSent = false;
   let elapsed = 0;
   let previousTime = 0;
   let needsFrame = true;
   let assembly = motion.matches ? 1 : 0;
   let form: TreeForm = "fir";
   let palette: LightPalette = DEFAULT_LIGHT_PALETTE;
+  let pattern: LightPattern = DEFAULT_LIGHT_PATTERN;
+  let magic: MagicSettings = { ...DEFAULT_MAGIC };
   let blend = 0;
-  // Remaining weight belongs to stardust. Interpolating the full vector
-  // keeps overlapping effects at constant brightness on rapid switches.
   const effectMix = new THREE.Vector3();
   const effectFrom = new THREE.Vector3();
   const effectTo = new THREE.Vector3();
   let effectTransition = 1;
 
   const activeBounceColor = new THREE.Color(1.0, 0.54, 0.18);
-  const auroraBounce = new THREE.Color(0.24, 0.90, 0.78);
-  const frostBounce = new THREE.Color(0.50, 0.82, 1.0);
+  const auroraBounce = new THREE.Color(0.24, 0.92, 0.80);
+  const frostBounce = new THREE.Color(0.50, 0.84, 1.0);
   const lanternBounce = new THREE.Color(1.0, 0.62, 0.22);
   const coolLanternBounce = new THREE.Color(0.45, 0.86, 0.98);
+
+  function paletteToFireworkIndex() {
+    if (form === "aurora") return 2;
+    if (form === "frost" || palette === "frost") return 3;
+    if (palette === "festive") return 1;
+    return 0;
+  }
 
   function setForm(next: TreeForm) {
     if (next === form) return;
@@ -146,6 +181,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
       effectTransition = blend === 0 || motion.matches ? 1 : 0;
       if (effectTransition === 1) effectMix.copy(effectTo);
     }
+    if (!motion.matches) magicEffects.triggerShockwave();
     callbacks.onForm(next);
     needsFrame = true;
   }
@@ -156,6 +192,26 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     decorations.setPalette(next);
     particles.setPalette(next);
     callbacks.onPalette(next);
+    needsFrame = true;
+  }
+
+  function setLightPattern(next: LightPattern) {
+    if (next === pattern) return;
+    pattern = next;
+    decorations.setPattern(next);
+    callbacks.onPattern(next);
+    needsFrame = true;
+  }
+
+  function setMagic(next: MagicSettings) {
+    magic = { ...next };
+    needsFrame = true;
+  }
+
+  function launchFirework() {
+    if (motion.matches) return;
+    fireworks.launchSalvo(background === "living", paletteToFireworkIndex());
+    magicEffects.triggerShockwave();
     needsFrame = true;
   }
 
@@ -198,7 +254,6 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     return copy;
   }
 
-  // Compile with separate material instances so the live frame keeps its linked program.
   function compileLighting(objects: THREE.Object3D, indoors: boolean) {
     const shadows = renderer.shadowMap.enabled;
     const lighting = parlor?.lighting;
@@ -339,6 +394,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
 
   function toggleLights() {
     lightsOn = !lightsOn;
+    ignitionWaveSent = false;
     if (motion.matches) progress = lightsOn ? 1 : 0;
     if (progress === Number(lightsOn)) callbacks.onLight(lightsOn ? "lit" : "dark");
     else callbacks.onLight(lightsOn ? "lighting" : "dimming");
@@ -352,13 +408,12 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   }
 
   function positionCamera() {
-    // Gentle dolly-in during assembly entrance for a cinematic reveal.
     const introEase = motion.matches ? 1 : THREE.MathUtils.smootherstep(assembly, 0, 1);
-    const introDolly = 1 + (1 - introEase) * .075;
+    const introDolly = 1 + (1 - introEase) * .095;
     const dist = baseCameraDistance * zoom * introDolly;
     const azimuth = .145 * spaceMix.x;
     const clampedPitch = pitch * (1 - spaceMix.x * .38);
-    const camY = THREE.MathUtils.clamp(3.58 + clampedPitch * 2.4, 2.55, 4.75);
+    const camY = THREE.MathUtils.clamp(3.56 + clampedPitch * 2.45 - (1 - introEase) * .35, 2.50, 4.78);
     camera.position.set(dist * Math.sin(azimuth), camY, dist * Math.cos(azimuth));
     camera.lookAt(0, 2.98 + clampedPitch * .22, 0);
     camera.updateMatrixWorld();
@@ -370,25 +425,48 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     if (!width || !height) return;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    const headroom = Math.min(48, height * .055);
+    const headroom = Math.min(44, height * .05);
     const compactLandscape = height <= 480 && width >= 541;
-    const controlsSpace = compactLandscape ? 103 : width <= 640 ? 168 : Math.min(176, 86 + height * .118);
-    const frameHeight = Math.max(6.42 * height / Math.max(120, height - headroom - controlsSpace), 4.08 / camera.aspect);
+    // Slimmer floating capsule HUD frees desktop stage while keeping portrait & landscape greetings clear of gifts.
+    const controlsSpace = compactLandscape ? 108 : width <= 640 ? 168 : Math.min(142, 70 + height * .094);
+    const frameHeight = Math.max(6.42 * height / Math.max(120, height - headroom - controlsSpace), 4.02 / camera.aspect);
     baseCameraDistance = frameHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-    camera.setViewOffset(width, height, 0, (controlsSpace - headroom) * .5, width, height);
+    camera.setViewOffset(width, height, 0, (controlsSpace - headroom) * .48, width, height);
     camera.updateProjectionMatrix();
     positionCamera();
     needsFrame = true;
   }
 
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const sparklePlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.9);
+  const sparkleHit = new THREE.Vector3();
+  function emitSparkleAtPointer(clientX: number, clientY: number, burst: number) {
+    if (motion.matches) return;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    ndc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    raycaster.setFromCamera(ndc, camera);
+    if (raycaster.ray.intersectPlane(sparklePlane, sparkleHit)) {
+      magicEffects.emitCursorSparkle(sparkleHit, burst);
+    }
+  }
+
   let dragId: number | null = null;
   let previousX = 0;
   let previousY = 0;
+  let dragDistance = 0;
+  let sparkleCooldown = 0;
+
   function pointerDown(event: PointerEvent) {
     if (!event.isPrimary || event.button !== 0) return;
     dragId = event.pointerId;
     previousX = event.clientX;
     previousY = event.clientY;
+    dragDistance = 0;
     canvas.setPointerCapture(event.pointerId);
     canvas.classList.add("dragging");
   }
@@ -397,6 +475,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     const travelX = event.clientX - previousX;
     const travelY = event.clientY - previousY;
     if (travelX === 0 && travelY === 0) return;
+    dragDistance += Math.hypot(travelX, travelY);
     previousX = event.clientX;
     previousY = event.clientY;
     if (travelX !== 0) {
@@ -406,9 +485,16 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
       targetPitch = THREE.MathUtils.clamp(targetPitch + travelY * .0016, -.22, .28);
       needsFrame = true;
     }
+    if (sparkleCooldown <= 0) {
+      emitSparkleAtPointer(event.clientX, event.clientY, 3);
+      sparkleCooldown = 0.028;
+    }
   }
   function pointerUp(event: PointerEvent) {
     if (event.pointerId !== dragId) return;
+    if (dragDistance < 6) {
+      emitSparkleAtPointer(event.clientX, event.clientY, 16);
+    }
     dragId = null;
     canvas.classList.remove("dragging");
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
@@ -416,7 +502,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   function onWheel(event: WheelEvent) {
     event.preventDefault();
     const delta = Math.sign(event.deltaY) * Math.min(Math.abs(event.deltaY), 80);
-    targetZoom = THREE.MathUtils.clamp(targetZoom + delta * .0011, .74, 1.18);
+    targetZoom = THREE.MathUtils.clamp(targetZoom + delta * .0011, .72, 1.18);
     needsFrame = true;
   }
   function keyDown(event: KeyboardEvent) {
@@ -429,11 +515,11 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
       needsFrame = true;
     } else if (event.key === "=" || event.key === "+") {
       event.preventDefault();
-      targetZoom = THREE.MathUtils.clamp(targetZoom - .06, .74, 1.18);
+      targetZoom = THREE.MathUtils.clamp(targetZoom - .06, .72, 1.18);
       needsFrame = true;
     } else if (event.key === "-") {
       event.preventDefault();
-      targetZoom = THREE.MathUtils.clamp(targetZoom + .06, .74, 1.18);
+      targetZoom = THREE.MathUtils.clamp(targetZoom + .06, .72, 1.18);
       needsFrame = true;
     }
   }
@@ -445,6 +531,8 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     }
     const dt = previousTime ? THREE.MathUtils.clamp((now - previousTime) / 1000, 0, .25) : 0;
     previousTime = now;
+    if (sparkleCooldown > 0) sparkleCooldown -= dt;
+
     if (background !== requestedBackground && prepared.has(preparationFor(requestedBackground))) {
       const changesArchitecture = !!activePlace || places.has(requestedBackground);
       if (motion.matches) dissolve.advance(now, true);
@@ -467,7 +555,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     }
 
     if (!motion.matches) elapsed += dt;
-    if (spinning && dragId === null) targetAngle += dt * .108;
+    if (spinning && dragId === null) targetAngle += dt * .11;
     tree.rotation.y = motion.matches ? targetAngle : THREE.MathUtils.damp(tree.rotation.y, targetAngle, 14, dt);
 
     const prevZoom = zoom;
@@ -477,15 +565,25 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     pitch = motion.matches ? targetPitch : THREE.MathUtils.damp(pitch, targetPitch, 11, dt);
 
     if (progress !== goal) {
-      progress = motion.matches ? goal : THREE.MathUtils.clamp(progress + (lightsOn ? dt / 2.25 : -dt / .90), 0, 1);
+      progress = motion.matches ? goal : THREE.MathUtils.clamp(progress + (lightsOn ? dt / 2.15 : -dt / .88), 0, 1);
+      if (lightsOn && !ignitionWaveSent && progress >= 0.86) {
+        ignitionWaveSent = true;
+        if (!motion.matches) {
+          magicEffects.triggerShockwave();
+          fireworks.launchSalvo(background === "living", paletteToFireworkIndex());
+        }
+      }
       if (progress === goal) callbacks.onLight(lightsOn ? "lit" : "dark");
     }
     if (assembly < 1) {
-      assembly = motion.matches ? 1 : Math.min(1, assembly + dt / 4.4);
-      if (assembly === 1) callbacks.onAssembling(false);
+      assembly = motion.matches ? 1 : Math.min(1, assembly + dt / 4.2);
+      if (assembly === 1) {
+        if (!motion.matches) magicEffects.triggerShockwave();
+        callbacks.onAssembling(false);
+      }
     }
 
-    const step = motion.matches ? 1 : dt / .92;
+    const step = motion.matches ? 1 : dt / .90;
     blend += THREE.MathUtils.clamp(formGoal - blend, -step, step);
     if (effectTransition < 1) {
       effectTransition = Math.min(1, effectTransition + step);
@@ -502,8 +600,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     if (moveCamera) positionCamera();
 
     const { x: indoors, y: street } = spaceMix;
-    // Ultra-gentle winter breeze sway outdoors; perfectly still inside the parlor.
-    const breeze = motion.matches ? 0 : (1 - indoors) * .0048;
+    const breeze = motion.matches ? 0 : (1 - indoors) * .0052;
     tree.rotation.z = breeze * Math.sin(elapsed * .78);
     tree.rotation.x = breeze * .55 * Math.cos(elapsed * .61);
 
@@ -524,6 +621,28 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     }
     const effectiveLight = progress * THREE.MathUtils.smoothstep(assembly, .15, .90);
 
+    // Update live fireworks & dynamic PBR tree lights
+    fireworks.update(dt, elapsed, magic.fireworksShow, background === "living", motion.matches);
+    const flashEnergy = fireworks.flashEnergy;
+    const shimmerBeat = motion.matches ? 1 : (0.94 + 0.06 * Math.sin(elapsed * 2.4));
+    treeHeartLight.color.copy(activeBounceColor);
+    treeHeartLight.intensity = effectiveLight * (11.5 - 3.5 * indoors) * shimmerBeat;
+    starPointLight.color.copy(activeBounceColor).lerp(new THREE.Color(1, 0.94, 0.76), 0.35);
+    starPointLight.intensity = effectiveLight * 6.5 * shimmerBeat;
+
+    magicEffects.update(
+      dt,
+      elapsed,
+      assembly,
+      effectiveLight,
+      magic.ribbon,
+      magic.aura,
+      activeBounceColor,
+      auroraW,
+      frostW,
+      motion.matches,
+    );
+
     winter.update(
       elapsed,
       effectiveLight,
@@ -532,18 +651,22 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
       auroraW,
       frostW,
       activeBounceColor,
+      magic.meteorShower,
+      flashEnergy,
+      fireworks.flashColor,
     );
 
     const { x: polar, y: sunset } = winter.backgroundMix;
     skyLight.color.lerpColors(exteriorSky, interiorSky, indoors);
     skyLight.groundColor.lerpColors(exteriorGround, interiorGround, indoors);
-    skyLight.intensity = .96 - .56 * indoors - .16 * street;
-    moon.intensity = 2.05 - 1.22 * indoors - .34 * street;
-    fill.intensity = 1.48 - .98 * indoors - .26 * street;
+    skyLight.intensity = .94 - .55 * indoors - .16 * street + flashEnergy * .35 * (1 - indoors);
+    moon.intensity = 2.02 - 1.20 * indoors - .34 * street + flashEnergy * .55 * (1 - indoors);
+    fill.intensity = 1.44 - .96 * indoors - .25 * street;
     scene.environmentIntensity = .58 - .31 * indoors - .09 * street;
     parlor?.setLightLevel(indoors);
     if (indoors === 0 && background !== "living") renderer.shadowMap.enabled = false;
     moon.color.copy(moonColor).lerp(polarLight, polar).lerp(sunsetLight, sunset);
+    if (flashEnergy > .01 && indoors < .5) moon.color.lerp(fireworks.flashColor, flashEnergy * .32);
     moon.position.x = THREE.MathUtils.lerp(4.8, -5.5, sunset);
     fill.color.lerpColors(nightFill, sunsetFill, sunset).lerp(firelitFill, indoors);
     fill.position.x = THREE.MathUtils.lerp(-4.2, 3.2, sunset);
@@ -578,6 +701,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   callbacks.onSpin(spinning);
   callbacks.onForm(form);
   callbacks.onPalette(palette);
+  callbacks.onPattern(pattern);
   callbacks.onAssembling(assembly < 1);
   motion.addEventListener("change", onMotionChange);
   canvas.addEventListener("pointerdown", pointerDown);
@@ -595,6 +719,9 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   return {
     setForm,
     setLightPalette,
+    setLightPattern,
+    setMagic,
+    launchFirework,
     setBackground,
     setSnow,
     clearSnow,

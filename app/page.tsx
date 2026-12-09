@@ -1,15 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { createScene, LightState } from "./scene/scene";
 import {
   DEFAULT_BACKGROUND,
   DEFAULT_LIGHT_PALETTE,
+  DEFAULT_LIGHT_PATTERN,
   type Background,
   type LightPalette,
+  type LightPattern,
   type TreeForm,
 } from "./scene/settings";
 import SceneOptions from "./scene-options";
+
+const REPO_URL = "https://github.com/DaidojiTomoyo/christmas-tree";
 
 const LOADER_STARS = [
   { x: "14%", y: "18%", s: 2, d: "0s" },
@@ -29,20 +33,39 @@ const LOADER_STARS = [
 export default function Home() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ReturnType<typeof createScene> | null>(null);
+  const quietTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const fireworkPulseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable">("loading");
   const [showLoader, setShowLoader] = useState(true);
   const [light, setLight] = useState<LightState>("dark");
   const [form, setForm] = useState<TreeForm>("fir");
   const [palette, setPalette] = useState<LightPalette>(DEFAULT_LIGHT_PALETTE);
+  const [pattern, setPattern] = useState<LightPattern>(DEFAULT_LIGHT_PATTERN);
   const [background, setBackground] = useState<Background>(DEFAULT_BACKGROUND);
   const [renderedBackground, setRenderedBackground] = useState<Background>(DEFAULT_BACKGROUND);
   const [assembling, setAssembling] = useState(true);
   const [spinning, setSpinning] = useState(false);
   const [immersive, setImmersive] = useState(false);
+  const [hudQuiet, setHudQuiet] = useState(false);
+  const [fireworkBursting, setFireworkBursting] = useState(false);
 
   const lit = light === "lit" || light === "lighting";
   const showGreeting = light === "lit" && !assembling;
   const switchingBackground = background !== renderedBackground;
+
+  const wakeHud = useCallback(() => {
+    setHudQuiet(false);
+    clearTimeout(quietTimer.current);
+    quietTimer.current = setTimeout(() => setHudQuiet(true), 4200);
+  }, []);
+
+  const triggerFirework = useCallback(() => {
+    scene.current?.launchFirework();
+    setFireworkBursting(true);
+    clearTimeout(fireworkPulseTimer.current);
+    fireworkPulseTimer.current = setTimeout(() => setFireworkBursting(false), 520);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -54,6 +77,7 @@ export default function Home() {
         onLight: setLight,
         onForm: setForm,
         onPalette: setPalette,
+        onPattern: setPattern,
         onAssembling: setAssembling,
         onSpin: setSpinning,
         onContextLost: () => setStatus("unavailable"),
@@ -67,6 +91,8 @@ export default function Home() {
     });
     return () => {
       active = false;
+      clearTimeout(quietTimer.current);
+      clearTimeout(fireworkPulseTimer.current);
       scene.current?.dispose();
       scene.current = null;
     };
@@ -78,6 +104,22 @@ export default function Home() {
     const timer = window.setTimeout(() => setShowLoader(false), reduced ? 40 : 680);
     return () => window.clearTimeout(timer);
   }, [status]);
+
+  // Immersive auto-quiet HUD: gently dims into whisper mode when idle, wakes immediately on movement.
+  useEffect(() => {
+    if (status !== "ready") return;
+    const onActivity = () => wakeHud();
+    quietTimer.current = setTimeout(() => setHudQuiet(true), 5200);
+    window.addEventListener("pointermove", onActivity, { passive: true });
+    window.addEventListener("pointerdown", onActivity, { passive: true });
+    window.addEventListener("keydown", onActivity);
+    return () => {
+      clearTimeout(quietTimer.current);
+      window.removeEventListener("pointermove", onActivity);
+      window.removeEventListener("pointerdown", onActivity);
+      window.removeEventListener("keydown", onActivity);
+    };
+  }, [status, wakeHud]);
 
   useEffect(() => {
     if (status !== "ready") return;
@@ -93,6 +135,8 @@ export default function Home() {
       if (event.key === " ") {
         event.preventDefault();
         scene.current?.toggleLights();
+      } else if (event.key === "f" || event.key === "F") {
+        triggerFirework();
       } else if (event.key === "r" || event.key === "R") {
         scene.current?.replay();
       } else if (event.key === "h" || event.key === "H") {
@@ -103,7 +147,7 @@ export default function Home() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [status, immersive]);
+  }, [status, immersive, triggerFirework]);
 
   return (
     <main
@@ -115,6 +159,7 @@ export default function Home() {
       data-background={background}
       data-assembling={assembling}
       data-immersive={immersive}
+      data-quiet={hudQuiet}
       aria-label="雪夜圣诞树"
     >
       <canvas
@@ -124,15 +169,84 @@ export default function Home() {
         aria-busy={status === "loading" || switchingBackground}
         tabIndex={status === "ready" ? 0 : -1}
         role="group"
-        aria-label="可旋转的三维圣诞树。拖动或按方向键环绕查看，滚轮缩放，双击重置视角。"
-        aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Space"
+        aria-label="可旋转的三维圣诞树。拖动或按方向键环绕查看，点击洒下星尘，滚轮缩放，按 F 绽放烟花。"
+        aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Space F"
       />
 
       <div className="ambient-vignette" aria-hidden="true" />
 
       {status === "ready" && (
         <>
-          <footer className={`scene-panel${immersive ? " is-hidden" : ""}`}>
+          <aside className={`corner-meta${immersive ? " is-hidden" : ""}${hudQuiet ? " is-quiet" : ""}`} aria-label="源码与传播声明">
+            <div className="corner-pill">
+              <a
+                className="corner-link"
+                href={REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="查看 GitHub 开源源码"
+                title="GitHub 源码"
+              >
+                <svg className="corner-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M8 0.5a7.5 7.5 0 0 0-2.37 14.62c.38.07.52-.16.52-.36v-1.28c-2.1.46-2.55-.9-2.55-.9-.34-.88-.84-1.11-.84-1.11-.69-.47.05-.46.05-.46.76.05 1.16.78 1.16.78.68 1.16 1.78.83 2.21.63.07-.49.26-.83.48-1.02-1.68-.19-3.44-.84-3.44-3.74 0-.83.3-1.5.78-2.03-.08-.19-.34-.96.07-2 0 0 .64-.2 2.08.78a7.2 7.2 0 0 1 3.78 0c1.44-.98 2.08-.78 2.08-.78.41 1.04.15 1.81.07 2 .49.53.78 1.2.78 2.03 0 2.91-1.77 3.55-3.45 3.73.27.24.51.7.51 1.41v2.09c0 .2.14.44.52.36A7.5 7.5 0 0 0 8 .5Z" />
+                </svg>
+                <span>源码</span>
+              </a>
+              <span className="corner-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className="corner-link"
+                popoverTarget="legal-menu"
+                aria-label="查看传播与免责声明"
+                title="传播与免责声明"
+              >
+                <svg className="corner-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.2" />
+                  <path d="M8 7.2v3.6" />
+                  <circle cx="8" cy="4.8" r=".7" fill="currentColor" stroke="none" />
+                </svg>
+                <span>声明</span>
+              </button>
+            </div>
+
+            <section className="paper-panel legal-panel" id="legal-menu" popover="auto" aria-labelledby="legal-heading">
+              <header className="panel-header">
+                <h2 id="legal-heading">开源与传播声明</h2>
+                <button
+                  type="button"
+                  className="panel-close"
+                  aria-label="关闭开源与传播声明"
+                  popoverTarget="legal-menu"
+                  popoverTargetAction="hide"
+                >
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                    <path d="M4 4l8 8M12 4l-8 8" />
+                  </svg>
+                </button>
+              </header>
+              <div className="panel-body legal-body">
+                <div className="legal-block">
+                  <h3>自由使用与传播（MIT 协议）</h3>
+                  <p>本项目源码基于 MIT License 开源，欢迎自由使用、修改、二创与分享传播；转发或二次分发时请保留原版权声明（Copyright © 2026 DaidojiTomoyo）与许可及免责条款。</p>
+                </div>
+                <div className="legal-block">
+                  <h3>免责声明（AS IS）</h3>
+                  <p>本项目完全按「现状」提供，不作任何明示或暗示担保。因访问、使用、传播、修改或自行部署本项目产生的任何直接或间接后果与法律责任，均由使用者及传播者自行承担，原作者不承担任何责任。</p>
+                </div>
+                <div className="legal-block">
+                  <h3>观景安全与统计提示</h3>
+                  <p>页面含 WebGL 实时渲染、闪烁灯效与烟花闪光，对闪烁光敏感者请开启系统「减弱动态效果」；线上版仅通过 Vercel Web Analytics 进行匿名无 Cookie 访问统计。</p>
+                </div>
+                <div className="legal-links">
+                  <a href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub 源码 ↗</a>
+                  <a href={`${REPO_URL}/blob/main/LEGAL.md`} target="_blank" rel="noopener noreferrer">完整法律声明 ↗</a>
+                  <a href={`${REPO_URL}/blob/main/LICENSE`} target="_blank" rel="noopener noreferrer">MIT 协议 ↗</a>
+                </div>
+              </div>
+            </section>
+          </aside>
+
+          <footer className={`scene-panel${immersive ? " is-hidden" : ""}${hudQuiet ? " is-quiet" : ""}`}>
             <div className="stage-caption">
               <div className="greeting" aria-live="polite" aria-atomic="true">
                 {showGreeting && (
@@ -154,8 +268,8 @@ export default function Home() {
                     <span className="assembling-hint">星尘汇聚中…</span>
                   ) : (
                     <>
-                      <span className="hint-desktop">拖动环视 · 滚轮缩放 · 空格点灯</span>
-                      <span className="hint-mobile">左右拖动，360° 环视</span>
+                      <span className="hint-desktop">拖动拂动星尘 · 滚轮缩放 · 空格点灯 · F 放烟花</span>
+                      <span className="hint-mobile">轻触洒星尘 · 左右拖动环视</span>
                     </>
                   )}
                 </p>
@@ -167,6 +281,7 @@ export default function Home() {
                 form={form}
                 background={background}
                 palette={palette}
+                pattern={pattern}
                 switchingBackground={switchingBackground}
                 onForm={value => scene.current?.setForm(value)}
                 onBackground={value => {
@@ -174,9 +289,14 @@ export default function Home() {
                   scene.current?.setBackground(value);
                 }}
                 onPalette={value => scene.current?.setLightPalette(value)}
+                onPattern={value => scene.current?.setLightPattern(value)}
+                onMagic={value => scene.current?.setMagic(value)}
+                onLaunchFirework={triggerFirework}
                 onSnow={value => scene.current?.setSnow(value)}
                 onClearSnow={() => scene.current?.clearSnow()}
               />
+
+              <span className="dock-divider" aria-hidden="true" />
 
               <div className="playback" role="group" aria-label="场景操作">
                 <button
@@ -194,16 +314,31 @@ export default function Home() {
 
                 <button
                   type="button"
-                  className="playback-button"
+                  className={`orb-button firework-btn${fireworkBursting ? " is-bursting" : ""}`}
+                  aria-label="绽放烟花"
+                  data-tip="放烟花 (F)"
+                  title="绽放烟花 (F)"
+                  onClick={triggerFirework}
+                >
+                  <svg className="icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                    <path d="M9 2v3.1M9 12.9V16M2 9h3.1M12.9 9H16M4.1 4.1l2.1 2.1M11.8 11.8l2.1 2.1M13.9 4.1l-2.1 2.1M6.2 11.8l-2.1 2.1" />
+                    <circle cx="9" cy="9" r="1.4" fill="currentColor" stroke="none" />
+                  </svg>
+                </button>
+
+                <button
+                  type="button"
+                  className="orb-button"
                   aria-label="自动旋转"
                   aria-pressed={spinning}
+                  data-tip={spinning ? "暂停旋转" : "自动旋转"}
                   title={spinning ? "暂停自动旋转" : "开启自动旋转"}
                   onClick={() => scene.current?.toggleSpin()}
                 >
                   {spinning ? (
                     <svg className="icon" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
-                      <rect x="4.5" y="3.5" width="3" height="11" rx="1.2" />
-                      <rect x="10.5" y="3.5" width="3" height="11" rx="1.2" />
+                      <rect x="4.8" y="3.8" width="2.8" height="10.4" rx="1.2" />
+                      <rect x="10.4" y="3.8" width="2.8" height="10.4" rx="1.2" />
                     </svg>
                   ) : (
                     <svg className="icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -211,13 +346,13 @@ export default function Home() {
                       <path d="M14.8 4.4v3h-3" />
                     </svg>
                   )}
-                  <span>{spinning ? "暂停旋转" : "自动旋转"}</span>
                 </button>
 
                 <button
                   type="button"
-                  className="playback-button"
+                  className="orb-button"
                   aria-label="重播成树动画"
+                  data-tip="重播 (R)"
                   title="重播成树动画 (R)"
                   onClick={() => scene.current?.replay()}
                 >
@@ -225,14 +360,14 @@ export default function Home() {
                     <path d="M3.8 9a5.2 5.2 0 1 0 1.4-3.6L3.3 7.2" />
                     <path d="M3.2 3.9v3.4h3.4" />
                   </svg>
-                  <span>重播</span>
                 </button>
 
                 <button
                   type="button"
-                  className="playback-button icon-only"
+                  className="orb-button"
                   aria-label="隐藏控制栏"
-                  title="沉浸观景 (H)"
+                  data-tip="纯享观景 (H)"
+                  title="沉浸纯享 (H)"
                   onClick={() => setImmersive(true)}
                 >
                   <svg className="icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -250,10 +385,13 @@ export default function Home() {
               className="restore-dock"
               aria-label="显示控制栏"
               title="显示控制栏 (H / Esc)"
-              onClick={() => setImmersive(false)}
+              onClick={() => {
+                setImmersive(false);
+                wakeHud();
+              }}
             >
-              <svg className="icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M3 11.5 9 6l6 5.5" />
+              <svg className="icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3.5 11.2 9 5.8l5.5 5.4" />
               </svg>
               <span>显示控制</span>
             </button>

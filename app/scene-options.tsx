@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
+  DEFAULT_MAGIC,
   DEFAULT_SNOW,
   type Background,
   type LightPalette,
+  type LightPattern,
+  type MagicSettings,
   type SnowSettings,
   type SnowShape,
   type TreeForm,
@@ -41,6 +44,13 @@ const palettes: ReadonlyArray<{ value: LightPalette; label: string }> = [
   { value: "festive", label: "彩灯" },
 ];
 
+const patterns: ReadonlyArray<{ value: LightPattern; label: string }> = [
+  { value: "twinkle", label: "柔息" },
+  { value: "cascade", label: "流光" },
+  { value: "sparkle", label: "星闪" },
+  { value: "pulse", label: "脉冲" },
+];
+
 const shapes: ReadonlyArray<{ value: SnowShape; label: string }> = [
   { value: "powder", label: "细雪" },
   { value: "crystal", label: "六角冰晶" },
@@ -57,10 +67,14 @@ type Props = {
   form: TreeForm;
   background: Background;
   palette: LightPalette;
+  pattern: LightPattern;
   switchingBackground: boolean;
   onForm: (value: TreeForm) => void;
   onBackground: (value: Background) => void;
   onPalette: (value: LightPalette) => void;
+  onPattern: (value: LightPattern) => void;
+  onMagic: (value: MagicSettings) => void;
+  onLaunchFirework: () => void;
   onSnow: (value: SnowSettings) => void;
   onClearSnow: () => void;
 };
@@ -94,12 +108,13 @@ function FlakeIcon({ shape }: { shape: SnowShape }) {
   );
 }
 
-function Picker({ id, label, name, summary, heading, busy, children }: {
+function Picker({ id, name, summary, heading, leading, activeDot, busy, children }: {
   id: string;
-  label: string;
   name: string;
   summary: string;
   heading: string;
+  leading: ReactNode;
+  activeDot?: boolean;
   busy?: boolean;
   children: ReactNode;
 }) {
@@ -107,22 +122,19 @@ function Picker({ id, label, name, summary, heading, busy, children }: {
     <div className={`picker picker-${id}`}>
       <button
         type="button"
-        className="picker-button"
+        className="pill-trigger"
         aria-label={name}
         aria-describedby={`${id}-summary`}
         popoverTarget={id}
         style={{ anchorName: `--anchor-${id}` } as CSSProperties}
       >
-        <span className="picker-label">
-          {label}
-          {busy && <i className="busy-dot" aria-hidden="true" />}
-        </span>
-        <span className="picker-value" id={`${id}-summary`}>
-          <span>{summary}</span>
-          <svg className="caret" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M3 4.5 6 7.5 9 4.5" />
-          </svg>
-        </span>
+        <span className="pill-leading" aria-hidden="true">{leading}</span>
+        <span className="pill-text" id={`${id}-summary`}>{summary}</span>
+        {busy && <i className="busy-dot" aria-hidden="true" />}
+        {!busy && activeDot && <i className="active-dot" aria-hidden="true" />}
+        <svg className="caret" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3.2 4.6 6 7.4 8.8 4.6" />
+        </svg>
       </button>
       <section
         className={`paper-panel panel-${id}`}
@@ -140,7 +152,7 @@ function Picker({ id, label, name, summary, heading, busy, children }: {
             popoverTarget={id}
             popoverTargetAction="hide"
           >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
               <path d="M4 4l8 8M12 4l-8 8" />
             </svg>
           </button>
@@ -155,14 +167,19 @@ export default function SceneOptions({
   form,
   background,
   palette,
+  pattern,
   switchingBackground,
   onForm,
   onBackground,
   onPalette,
+  onPattern,
+  onMagic,
+  onLaunchFirework,
   onSnow,
   onClearSnow,
 }: Props) {
   const [snow, setSnow] = useState<SnowSettings>(DEFAULT_SNOW);
+  const [magic, setMagic] = useState<MagicSettings>(DEFAULT_MAGIC);
   const [cleared, setCleared] = useState(false);
   const clearTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(clearTimer.current), []);
@@ -172,19 +189,25 @@ export default function SceneOptions({
     onSnow(value);
   }
 
+  function updateMagic(value: MagicSettings) {
+    setMagic(value);
+    onMagic(value);
+  }
+
   const currentPlace = places.flatMap(group => [...group.choices]).find(choice => choice.value === background)!.label;
   const currentForm = forms.find(option => option.value === form)!.label;
   const currentShape = shapes.find(shape => shape.value === snow.shape)!.label;
+  const magicActive = magic.fireworksShow || magic.meteorShower;
 
   return (
     <div className="edit-controls" role="group" aria-label="场景编辑">
       <Picker
         id="place-menu"
         name="切换场景"
-        label="场景"
         summary={currentPlace}
         heading="选择场景"
         busy={switchingBackground}
+        leading={<i className={`mini-orb swatch-bg-${background}`} />}
       >
         <div className="place-list" role="radiogroup" aria-label="背景">
           {places.map(group => (
@@ -219,7 +242,13 @@ export default function SceneOptions({
         </div>
       </Picker>
 
-      <Picker id="tree-menu" name="树形效果" label="树形" summary={currentForm} heading="树形与灯色">
+      <Picker
+        id="tree-menu"
+        name="树形与灯光"
+        summary={currentForm}
+        heading="树形与灯效"
+        leading={<i className={`mini-orb swatch-form-${form}`} />}
+      >
         <div className="tree-list" role="radiogroup" aria-label="树的形态">
           {forms.map(({ value, label, name, note }) => (
             <label className="menu-choice" key={value}>
@@ -244,6 +273,7 @@ export default function SceneOptions({
             </label>
           ))}
         </div>
+
         <fieldset className="palette-field">
           <legend>灯串色调</legend>
           <div className="palette-list" role="radiogroup" aria-label="灯串色调">
@@ -264,14 +294,32 @@ export default function SceneOptions({
             ))}
           </div>
         </fieldset>
+
+        <fieldset className="pattern-field">
+          <legend>灯效律动</legend>
+          <div className="pattern-list" role="radiogroup" aria-label="灯效律动">
+            {patterns.map(({ value, label }) => (
+              <label className="palette-choice" key={value}>
+                <input
+                  type="radio"
+                  name="light-pattern"
+                  value={value}
+                  checked={pattern === value}
+                  onChange={() => onPattern(value)}
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
       </Picker>
 
       <Picker
         id="weather-menu"
         name="飘雪设置"
-        label={background === "living" ? "窗外飘雪" : "飘雪"}
         summary={snow.density === 0 ? "无雪" : currentShape}
         heading={background === "living" ? "窗外飘雪" : "飘雪设置"}
+        leading={<FlakeIcon shape={snow.shape} />}
       >
         <fieldset className="shape-field">
           <legend>雪花形状</legend>
@@ -332,6 +380,94 @@ export default function SceneOptions({
             <span role="status">{cleared ? "✓ 积雪已清除" : "清除积雪"}</span>
           </button>
           <button type="button" aria-label="恢复默认飘雪" onClick={() => updateSnow(DEFAULT_SNOW)}>
+            恢复默认
+          </button>
+        </div>
+      </Picker>
+
+      <Picker
+        id="magic-menu"
+        name="奇观特效"
+        summary="奇观"
+        heading="冬夜奇观特效"
+        activeDot={magicActive}
+        leading={(
+          <svg className="flake-svg" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M8 1.2 9.4 6.6 14.8 8 9.4 9.4 8 14.8 6.6 9.4 1.2 8 6.6 6.6 8 1.2Z" />
+          </svg>
+        )}
+      >
+        <div className="magic-toggles">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={magic.ribbon}
+            className="toggle-row"
+            onClick={() => updateMagic({ ...magic, ribbon: !magic.ribbon })}
+          >
+            <span className="toggle-copy">
+              <strong>星河螺旋丝带</strong>
+              <small>双股流光丝绸环绕圣诞树升腾</small>
+            </span>
+            <span className="switch-track" aria-hidden="true"><i /></span>
+          </button>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={magic.fireworksShow}
+            className="toggle-row"
+            onClick={() => updateMagic({ ...magic, fireworksShow: !magic.fireworksShow })}
+          >
+            <span className="toggle-copy">
+              <strong>连续烟花秀</strong>
+              <small>高空持续绽放金色垂柳与星环烟花</small>
+            </span>
+            <span className="switch-track" aria-hidden="true"><i /></span>
+          </button>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={magic.meteorShower}
+            className="toggle-row"
+            onClick={() => updateMagic({ ...magic, meteorShower: !magic.meteorShower })}
+          >
+            <span className="toggle-copy">
+              <strong>极夜流星雨</strong>
+              <small>多道发光流星划破冬夜天际</small>
+            </span>
+            <span className="switch-track" aria-hidden="true"><i /></span>
+          </button>
+        </div>
+
+        <div className="sliders magic-sliders">
+          <div className="slider-row">
+            <label htmlFor="magic-aura">空气辉光</label>
+            <input
+              type="range"
+              id="magic-aura"
+              min={0}
+              max={1}
+              step={0.05}
+              value={magic.aura}
+              style={{ "--level": `${magic.aura * 100}%` } as CSSProperties}
+              aria-valuetext={`${Math.round(magic.aura * 100)}%`}
+              onChange={event => updateMagic({ ...magic, aura: event.currentTarget.valueAsNumber })}
+            />
+            <output htmlFor="magic-aura" aria-hidden="true">{Math.round(magic.aura * 100)}%</output>
+          </div>
+        </div>
+
+        <div className="magic-footer">
+          <button type="button" className="magic-cta" onClick={onLaunchFirework}>
+            <svg className="icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+              <path d="M9 2.2v3M9 12.8v3M2.2 9h3M12.8 9h3M4.2 4.2l2.1 2.1M11.7 11.7l2.1 2.1M13.8 4.2l-2.1 2.1M6.3 11.7l-2.1 2.1" />
+              <circle cx="9" cy="9" r="1.4" fill="currentColor" stroke="none" />
+            </svg>
+            <span>立即绽放礼花</span>
+          </button>
+          <button type="button" className="magic-reset" onClick={() => updateMagic(DEFAULT_MAGIC)}>
             恢复默认
           </button>
         </div>
