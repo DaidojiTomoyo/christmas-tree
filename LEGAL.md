@@ -1,6 +1,6 @@
 # 法律声明与免责声明 / Legal Notice & Disclaimer
 
-最后更新：2026-12-09  
+最后更新：2026-12-10  
 版权归属：Copyright (c) 2026 DaidojiTomoyo
 
 在浏览、下载、复制、修改、分发、部署或以任何方式使用本仓库代码及在线展示页面（以下简称「本项目」）之前，请仔细阅读本声明。**一旦您使用本项目，即视为您已充分理解并无条件接受本声明的全部条款。**
@@ -11,7 +11,7 @@
 
 1. **开源协议（MIT License）**：本项目源代码基于 [MIT License](./LICENSE) 开源发布。您可以在遵守 MIT 协议的前提下**自由使用、复制、修改、合并、发布、分发、再许可或用于商业用途**，唯一前提是在所有副本或重要衍生部分中保留原始版权声明与本许可（含免责）文本。
 2. **原创程序化内容**：本项目中的三维圣诞树、建筑、雪景、粒子特效、烟花与 GLSL 着色器均为代码程序化实时生成，不附带外部受版权限制的第三方 3D 模型或贴图素材。
-3. **第三方依赖**：本项目依赖 Next.js、React、Three.js、Tailwind CSS、`@vercel/analytics` 等第三方开源软件包，其知识产权归各自权利人所有，并分别适用其对应的开源许可证。
+3. **第三方依赖**：本项目依赖 Next.js、React、Three.js、Tailwind CSS 等第三方开源软件包，其知识产权归各自权利人所有，并分别适用其对应的开源许可证。
 
 ---
 
@@ -40,9 +40,8 @@
 
 ## 五、隐私与访问统计说明
 
-1. 本项目不设用户注册、登录或表单收集功能，不主动存储用户的个人身份信息（PII）。
-2. 代码中集成了 `@vercel/analytics`（Vercel Web Analytics）。当项目部署于 Vercel 并开启该功能时，Vercel 会以匿名、无 Cookie 的方式统计基础页面访问数据，相关隐私条款请以 [Vercel 官方隐私政策](https://vercel.com/legal/privacy-policy) 为准。
-3. 若第三方自行克隆、修改并重新部署本项目，其新增或启用的任何统计、广告、埋点或后端服务均由部署方自行负责并承担相应的数据合规与隐私告知义务。
+1. 本项目为纯前端静态站点，不设用户注册、登录、后端数据库或表单收集功能，不主动收集或存储用户的个人身份信息（PII）。
+2. 若托管平台（如 Cloudflare）或第三方自行克隆、修改并重新部署本项目时开启了平台侧访问统计、CDN 日志或其他第三方服务，相关数据处理与隐私合规由对应平台或部署方自行负责。
 
 ---
 
@@ -61,4 +60,4 @@ This project is licensed under the [MIT License](./LICENSE) — you are free to 
 
 **Photosensitivity Notice:** This application uses real-time WebGL rendering with twinkling lights and firework flashes. Users sensitive to flashing lights should enable OS-level **Reduced Motion** (`prefers-reduced-motion`) or discontinue viewing immediately.
 
-**Analytics Notice:** This codebase includes `@vercel/analytics` for privacy-friendly, cookie-less pageview analytics when enabled on Vercel deployments. Anyone self-hosting or modifying this project is solely responsible for their own legal compliance and privacy disclosures.
+**Privacy Notice:** This is a pure client-side static web application and does not collect or store personal data. Anyone self-hosting or modifying this project is solely responsible for their own legal compliance and platform analytics disclosures.

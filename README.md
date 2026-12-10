@@ -29,9 +29,9 @@
 
 ## 技术栈
 
-- **框架**：Next.js 16.5 (Turbopack) + React 19 + TypeScript 5
+- **框架**：Next.js 16.5 (Turbopack · Static Export) + React 19 + TypeScript 5
 - **三维与着色器**：Three.js + 自定义 GLSL Shaders + PMREM 环境反射
-- **分析统计**：`@vercel/analytics`（Vercel Web Analytics）
+- **部署托管**：Cloudflare Workers Static Assets / Cloudflare Pages（输出目录 `out/`）
 - **包管理**：pnpm
 
 ## 本地开发
@@ -43,12 +43,24 @@ pnpm dev
 
 启动后访问 `http://localhost:3000`。
 
-构建生产版本：
+构建纯静态生产产物（输出至 `out/`）：
 
 ```bash
 pnpm build
-pnpm start
 ```
+
+### Cloudflare 部署配置
+
+仓库已内置 [next.config.ts](./next.config.ts)（`output: "export"`）、[wrangler.jsonc](./wrangler.jsonc) 与 [.node-version](./.node-version)（Node `22.14.0`）：
+
+- **Cloudflare Workers（Git 集成默认方式）**：
+  - Build command：`pnpm build`
+  - Deploy command：`npx wrangler deploy`
+  - 若 Cloudflare 中的 Worker 名称不是 `christmas-tree`，请将 `wrangler.jsonc` 中的 `name` 修改为同名
+- **Cloudflare Pages**：
+  - Framework preset：`Next.js (Static HTML Export)`（或 `None`）
+  - Build command：`pnpm build`
+  - Build output directory：`out`
 
 ## 开源协议与法律声明
 
