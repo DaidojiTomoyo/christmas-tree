@@ -284,8 +284,9 @@ function festoonGarland(b: Architecture, a: THREE.Vector3, c: THREE.Vector3, sag
 }
 
 function windowBay(b: Architecture, x: number, bottom: number, z: number, w: number, h: number, shade: number, cottage = false) {
-  const lit = shade > .40;
-  const glass = lit ? ["#c88e56", "#d89f66", "#aa7c50", "#dfb37d"][Math.floor(shade * 127) % 4] : "#3f5163";
+  // City facades keep roughly a third of windows lit so the backdrop recedes behind the tree.
+  const lit = shade > (cottage ? .40 : .62);
+  const glass = lit ? ["#b9814c", "#c99159", "#9c7047", "#d3a46f"][Math.floor(shade * 127) % 4] : "#3f5163";
   const frame = cottage ? "#564135" : "#454844";
   b.box(cottage ? "wood" : "stone", cottage ? "#79634e" : sill, x, bottom + h * .5, z + .04, w + .21, h + .20, .12);
   b.box("paint", "#22282b", x, bottom + h * .5, z + .112, w + .055, h + .035, .045);

@@ -432,15 +432,18 @@ export function createFireworks(hooks?: FireworkAudioHooks) {
     "spiral", "palm", "peony", "butterfly", "willow",
   ];
   let autoTimer = 0.8;
+  // Horizontal spread scales with the viewport so portrait screens keep bursts in frame.
+  let spread = 1;
 
   function launch(indoors: boolean, preferredPalette?: number, sideBias?: number, forcedStyle?: BurstStyle) {
     const style: BurstStyle = forcedStyle ?? (preset === "auto" ? allStyles[styleCycle++ % allStyles.length] : preset);
     const paletteIndex = preferredPalette ?? Math.floor(Math.random() * BURST_PALETTES.length);
     const x = indoors
       ? 2.4 + Math.random() * 4.4
-      : (sideBias !== undefined ? sideBias : (Math.random() < 0.5 ? -1 : 1)) * (2.5 + Math.random() * 4.9);
+      : (sideBias !== undefined ? sideBias : (Math.random() < 0.5 ? -1 : 1)) * (4.4 + Math.random() * 3.2) * spread;
     const z = indoors ? (-20.5 - Math.random() * 4.5) : (-12.5 - Math.random() * 7.5);
-    const targetY = indoors ? (4.6 + Math.random() * 2.4) : (6.6 + Math.random() * 2.9);
+    // Burst low enough that the full shell stays inside the frame above the rooftops.
+    const targetY = indoors ? (4.6 + Math.random() * 2.4) : (5.9 + Math.random() * 1.7);
     shells.push({
       x: x * 0.88,
       y: indoors ? 1.4 : 0.4,
@@ -471,6 +474,9 @@ export function createFireworks(hooks?: FireworkAudioHooks) {
     points,
     launch,
     launchSalvo,
+    setAspect(aspect: number) {
+      spread = THREE.MathUtils.clamp(aspect / 1.6, 0.42, 1);
+    },
     setPreset(next: FireworkPreset) {
       preset = next;
     },

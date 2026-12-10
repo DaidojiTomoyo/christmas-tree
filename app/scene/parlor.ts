@@ -338,6 +338,7 @@ export function createParlor() {
       uTreeLight: sharedTreeLight,
       uTreeColor: sharedTreeColor,
       uTime: sharedTime,
+      uParticles: sharedParticles,
     },
     vertexShader: `
       varying vec3 vPos;
@@ -346,9 +347,10 @@ export function createParlor() {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
     fragmentShader: `
-      uniform float uTreeLight, uTime;
+      uniform float uTreeLight, uTime, uParticles;
       uniform vec3 uTreeColor;
       varying vec3 vPos;
+      float mirrorHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       void main() {
         vec2 local = (vPos.xy - vec2(-2.65, 4.08)) / vec2(.99, 1.31);
         float vig = 1. - smoothstep(.52, 1.08, length(local * vec2(.92, .88)));
@@ -369,18 +371,27 @@ export function createParlor() {
         float flicker = .90 + .10 * sin(uTime * 4.6);
         col += vec3(.25, .12, .038) * (candleL + candleR * .80) * flicker;
         col += vec3(.14, .062, .020) * exp(-(local.y + 1.05) * 2.4);
-        // Soft dreamy Gaussian bokeh orbs mirrored from the Christmas tree lights
-        float bokeh = 0.;
-        for (int i = 0; i < 9; i++) {
-          float fi = float(i);
-          vec2 bp = vec2(.16 + .58 * fract(sin(fi * 17.3 + .4) * 437.5), -.66 + fi * .17);
-          float r = .095 + .055 * fract(fi * .618);
-          float d = length(local - bp) / r;
-          float tw = .70 + .30 * sin(uTime * (1.6 + fi * .28) + fi * 2.1);
-          float orb = exp(-d * d * 2.2) * (1. - smoothstep(.8, 1.5, d));
-          bokeh += orb * tw * (.14 + .16 * fract(fi * .37));
-        }
-        col += uTreeColor * bokeh * (.05 + .95 * uTreeLight);
+        // Parallax-correct reflection: follow the view ray through the glass to the tree's
+        // virtual image behind the mirror plane, so the reflection shifts as the camera moves.
+        vec3 ray = vPos - cameraPosition;
+        float reach = (2. * vPos.z - cameraPosition.z) / min(ray.z, -.001);
+        vec2 image = (cameraPosition + ray * reach).xy;
+        float crown = 1.92 * clamp(1. - (image.y - .35) / 5.45, 0., 1.);
+        float inTree = (1. - smoothstep(crown - .30, crown + .04, abs(image.x)))
+                     * smoothstep(.2, .45, image.y) * (1. - smoothstep(5.55, 5.85, image.y));
+        col = mix(col, vec3(.016, .036, .026), inTree * .72 * (1. - uParticles * .8));
+        // Reflected fairy lights as soft out-of-focus bokeh inside the silhouette
+        vec2 cell = floor(image * vec2(2.6, 2.2));
+        vec2 centre = (cell + .2 + .6 * vec2(mirrorHash(cell), mirrorHash(cell + 3.7))) / vec2(2.6, 2.2);
+        float orb = exp(-dot(image - centre, image - centre) * 70.) * step(.35, mirrorHash(cell + 9.1));
+        float tw = .72 + .28 * sin(uTime * (1.4 + 2. * mirrorHash(cell + 1.3)) + mirrorHash(cell) * 6.28);
+        // Even when the tree sits just outside the mirror's view, its lights spill a warm glow
+        // and defocused bokeh into the glass, strongest on the side nearest the tree.
+        float spill = exp(-max(abs(image.x) - crown, 0.) * .55)
+                    * smoothstep(.3, 1.6, image.y) * (1. - smoothstep(5.4, 6.3, image.y));
+        float bokeh = orb * tw * max(inTree, spill * .85);
+        float starGlow = exp(-dot(image - vec2(0., 5.86), image - vec2(0., 5.86)) * 9.);
+        col += uTreeColor * (bokeh * .55 + starGlow * .30 + spill * .075) * (.04 + .96 * uTreeLight);
         // Subtle antique brass-silver inner bevel edge darkening
         col *= .56 + .44 * vig;
         float rim = smoothstep(.86, .98, length(local * vec2(.98, .92)));

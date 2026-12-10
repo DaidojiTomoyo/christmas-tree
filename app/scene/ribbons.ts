@@ -24,8 +24,8 @@ export function makeRibbon(findTip: (bearing: number, height: number) => THREE.V
     const bearing = THREE.MathUtils.lerp(a.angle, b.angle, s);
     // Keep the folds clear of outer needles so the silk reads continuously around the crown.
     const radius = THREE.MathUtils.lerp(a.radius, b.radius, s)
-      - .035 + (.225 + .062 * Math.sin(segment * 2.3)) * billow;
-    const y = THREE.MathUtils.lerp(a.height, b.height, s) - (.085 + .075 * t) * billow;
+      - .035 + (.15 + .045 * Math.sin(segment * 2.3)) * billow;
+    const y = THREE.MathUtils.lerp(a.height, b.height, s) - (.07 + .06 * t) * billow;
     return new THREE.Vector3(Math.sin(bearing) * radius, y, Math.cos(bearing) * radius);
   }
 
@@ -43,11 +43,12 @@ export function makeRibbon(findTip: (bearing: number, height: number) => THREE.V
     const twist = .78 * Math.sin(phase * 2 + .25) + .28 * Math.sin(phase * .78);
     const across = new THREE.Vector3().crossVectors(tangent, radial).normalize();
     across.applyAxisAngle(tangent, twist);
-    const halfWidth = (.072 + .041 * t) * (.52 + .48 * Math.sqrt(billow));
+    // Slimmer silk reads as a ribbon tucked into the boughs rather than a wide band.
+    const halfWidth = (.046 + .026 * t) * (.58 + .42 * Math.sqrt(billow));
     for (let j = 0; j < width; j++) {
       const u = crossSection[j];
       const ripple = Math.cos(2.35 * Math.PI * u + .65 * Math.sin(phase * 2));
-      const pleat = (.031 * (1 - u * u) + .012 * ripple) * (.52 + .48 * billow);
+      const pleat = (.022 * (1 - u * u) + .009 * ripple) * (.52 + .48 * billow);
       const p = center.clone().addScaledVector(across, u * halfWidth).addScaledVector(radial, pleat);
       positions.push(p.x, p.y, p.z);
       const shade = (.66 + .29 * billow) * (.89 + .11 * ripple);
@@ -68,10 +69,10 @@ export function makeRibbon(findTip: (bearing: number, height: number) => THREE.V
   geometry.computeVertexNormals();
 
   const velvet = new THREE.MeshPhysicalMaterial({
-    color: 0x8f1a35,
-    roughness: .62,
-    sheen: .78,
-    sheenColor: 0xc95a6d,
+    color: 0x7a1530,
+    roughness: .66,
+    sheen: .7,
+    sheenColor: 0xb4505f,
     sheenRoughness: .48,
     side: THREE.DoubleSide,
     vertexColors: true,

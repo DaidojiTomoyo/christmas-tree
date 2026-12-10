@@ -169,29 +169,35 @@ export function createCrystalTree(random: () => number) {
         float fresnel = pow(1. - ndv, 2.35);
 
         // Deep glacial sapphire shadow -> translucent aqua body -> diamond tip
-        vec3 deepCore = vec3(.012, .062, .175);
-        vec3 midIce = vec3(.11, .42, .72);
-        vec3 brightTip = vec3(.60, .88, 1.0);
+        // Darker glassy body so highlights carry the form instead of a milky wash.
+        vec3 deepCore = vec3(.008, .040, .130);
+        vec3 midIce = vec3(.060, .275, .540);
+        vec3 brightTip = vec3(.56, .86, 1.0);
         float radialDepth = clamp(length(vWorld.xz) / (1.65 * pow(max(.08, 1. - level * .92), .8)), 0., 1.);
-        vec3 ice = mix(deepCore, midIce, .26 + .44 * (.5 + .5 * n.y) + .28 * radialDepth);
-        ice = mix(ice, brightTip, smoothstep(.46, 1., faceUV.y) * .54);
+        vec3 ice = mix(deepCore, midIce, .18 + .40 * (.5 + .5 * n.y) + .30 * radialDepth);
+        ice = mix(ice, brightTip, smoothstep(.52, 1., faceUV.y) * .46);
 
         // Rich prismatic iridescent dispersion along grazing facets
         float prismPhase = dot(refl, vec3(.6, .5, .4)) * 4.2 + facetSeed * 6.28 + clock * .42;
         vec3 prism = .5 + .5 * cos(prismPhase + vec3(0., 2.0, 4.1));
-        ice += mix(vec3(.24, .62, .94), prism, .54) * fresnel * .66;
+        ice += mix(vec3(.24, .62, .94), prism, .60) * fresnel * .78;
 
-        // Sharp horizon reflection band & dual diamond specular highlights
-        float band = exp(-abs(refl.y - .26) * 4.2);
-        ice += vec3(.24, .38, .50) * band;
-        float spec1 = pow(max(0., dot(refl, normalize(vec3(.42, .68, .62)))), 20.);
-        float spec2 = pow(max(0., dot(refl, normalize(vec3(-.55, .45, .58)))), 12.);
-        ice += vec3(.90, .97, 1.) * spec1 * .84 + vec3(.38, .72, .96) * spec2 * .38;
+        // Narrow horizon reflection band & tight diamond specular highlights
+        float band = exp(-abs(refl.y - .26) * 10.);
+        ice += vec3(.16, .27, .38) * band;
+        float spec1 = pow(max(0., dot(refl, normalize(vec3(.42, .68, .62)))), 46.);
+        float spec2 = pow(max(0., dot(refl, normalize(vec3(-.55, .45, .58)))), 22.);
+        ice += vec3(.95, .98, 1.) * spec1 * 1.35 + vec3(.38, .72, .96) * spec2 * .42;
 
-        // Crisp bevel ridge lines along hex crystal seams
+        // Individual facets flash like cut glass as the sculpture turns.
+        vec3 flashDir = normalize(vec3(cos(facetSeed * 6.2831), .55 + .35 * facetSeed, sin(facetSeed * 6.2831) * .6 + .7));
+        float flash = pow(max(0., dot(refl, flashDir)), 90.) * step(.58, facetSeed);
+        ice += vec3(1.0, .98, .94) * flash * 1.6;
+
+        // Thin bright bevel ridge lines along hex crystal seams
         float seam = min(faceUV.x, 1. - faceUV.x);
-        float edge = 1. - smoothstep(0., min(.15, fwidth(faceUV.x) * 1.3), seam);
-        ice += edge * vec3(.28, .48, .62);
+        float edge = 1. - smoothstep(0., min(.09, fwidth(faceUV.x) * 1.1), seam);
+        ice += edge * vec3(.36, .60, .78) * (.45 + .55 * fresnel);
 
         // Internal luminescence wave when lit
         float lit = smoothstep(.90 * (1. - level), .90 * (1. - level) + .09, light);

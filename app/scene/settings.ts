@@ -42,7 +42,8 @@ export type MagicSettings = {
 export const DEFAULT_SNOW: SnowSettings = { density: 58, speed: 1, size: 1.08, shape: "powder" };
 export const DEFAULT_MAGIC: MagicSettings = {
   ribbon: true,
-  astrolabe: true,
+  // Orbit rings read as UI overlays on the realistic fir; keep them opt-in.
+  astrolabe: false,
   photoWall: false,
   dispersed: false,
   fireworksShow: false,

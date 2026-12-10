@@ -290,7 +290,8 @@ export function createParticleTree(tips: THREE.Vector3[]) {
             sin(swirlA) * shellR
           );
           if (star > .5) {
-            nebulaPos = vec3(p.x, 5.95 + sin(clock * 1.6) * .12, p.z);
+            // Keep each topper mote's own height so the star floats intact instead of flattening into a bar.
+            nebulaPos = vec3(p.x, p.y + .22 + sin(clock * 1.6) * .12, p.z);
           }
           p = mix(p, nebulaPos, dEase);
         }
@@ -350,6 +351,12 @@ export function createParticleTree(tips: THREE.Vector3[]) {
         color = mix(color, vec3(.72, .94, 1.0) * (.72 + .26 * ignition), isCool * star * .82);
         color = mix(color, vec3(1.0, .72, .86) * (.82 + .28 * ignition), max(galaxy * .72, isRose * .82) * star);
 
+        // Dispersed motes settle into one champagne starlight palette instead of multicolour confetti.
+        vec3 starDust = mix(vec3(1.0, .70, .34), vec3(1.0, .90, .70), step(.86, traits.y));
+        starDust = mix(starDust, vec3(.70, .88, 1.0), isCool * .8);
+        starDust = mix(starDust, vec3(1.0, .72, .84), isRose * .7);
+        color = mix(color, starDust * (.72 + .36 * traits.x), smoothstep(0., 1., disperse) * .82 * (1. - star));
+
         float trail = (1. - smoothstep(end + .012, end + .14, assembly))
                     * (1. - smoothstep(.94, 1., assembly));
         float switchFront = smoothstep(max(0., .72 * height - .045), .72 * height + .22, max(blend, disperse));
@@ -361,6 +368,9 @@ export function createParticleTree(tips: THREE.Vector3[]) {
         alpha *= mix(1., max(galaxy, disperse * .55) * (.48 + .52 * galWave), nebula);
         alpha *= mix(1., (.32 + .42 * ignition) * (1. - frost * .55), eddy);
         alpha *= 1. - (frost + fireflies) * (1. - star) * (1. - disperse);
+        // Thin the dispersed starfield so it reads as airy constellations, not a blizzard.
+        float keep = step(.45, fract(traits.x * 57.31 + traits.y * 31.77));
+        alpha *= mix(1., keep * (.85 + .15 * luminous), smoothstep(.15, .9, disperse) * (1. - star));
         if (alpha < .003) {
           gl_Position = vec4(2., 2., 2., 1.);
           gl_PointSize = 0.;

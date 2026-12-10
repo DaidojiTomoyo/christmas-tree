@@ -14,7 +14,7 @@ function createSpiralSilkRibbon() {
   for (let s = 0; s < strands; s++) {
     const baseIndex = positions.length / 3;
     const phaseOffset = s * Math.PI;
-    const widthBase = s === 0 ? 0.13 : 0.085;
+    const widthBase = s === 0 ? 0.085 : 0.055;
     for (let i = 0; i <= segments; i++) {
       const t = i / segments;
       const y = 0.25 + t * 5.45;
@@ -87,8 +87,9 @@ function createSpiralSilkRibbon() {
         float grain = fract(sin(floor(vUv.x * 180.0 - uTime * 14.0) * 91.7) * 437.5);
         float glint = step(0.92, grain) * coreLine * (1.4 + uAudio * 0.9);
         vec3 col = mix(uColorA, uColorB, 0.35 + 0.45 * sin(vUv.x * 8.0 - uTime * 1.1));
-        col += vec3(1.0, 0.96, 0.88) * (coreLine * 0.45 + glint);
-        float alpha = (0.34 * ribbon + 0.45 * coreLine) * shimmer * endFade * uStrength;
+        // Keep the silk tinted by the tree lights instead of a hard white streak.
+        col += vec3(1.0, 0.90, 0.72) * (coreLine * 0.18 + glint * 0.75);
+        float alpha = (0.22 * ribbon + 0.26 * coreLine) * shimmer * endFade * uStrength;
         gl_FragColor = vec4(col, alpha);
         #include <colorspace_fragment>
       }`,
@@ -168,8 +169,8 @@ function createCelestialAstrolabe() {
           float arc = pow(0.5 + 0.5 * sin(vUv.x * 6.2831853 * 3.0 - uTime * 0.9), 2.2);
           float shimmer = 0.24 + 0.62 * arc + 0.35 * ticks + uAudio * 0.45;
           vec3 col = mix(uColorA, uColorB, uBlend * 0.68 + 0.25 * arc);
-          col += vec3(1.0, 0.97, 0.90) * (core * 0.55 + ticks * 0.35);
-          float alpha = (0.48 * core + 0.16 * soft + 0.22 * ticks) * shimmer * uStrength;
+          col += vec3(1.0, 0.92, 0.76) * (core * 0.22 + ticks * 0.2);
+          float alpha = (0.30 * core + 0.10 * soft + 0.14 * ticks) * shimmer * uStrength;
           gl_FragColor = vec4(col, alpha);
           #include <colorspace_fragment>
         }`,
@@ -591,7 +592,8 @@ export function createMagicEffects() {
       const liveBeat = audioReactive && !reducedMotion ? audioBeat : 0;
       const treeReady = THREE.MathUtils.smoothstep(assembly, 0.25, 0.95);
 
-      const ribbonIntensity = ribbonBlend * treeReady * (0.28 + 0.72 * lightLevel) * (1 - disperseAmount * 0.45);
+      // Light trails belong to the lit tree: barely there in the dark, softly present once lit.
+      const ribbonIntensity = ribbonBlend * treeReady * (0.08 + 0.62 * lightLevel) * (1 - disperseAmount * 0.45);
       silk.mesh.visible = ribbonIntensity > 0.005;
       silk.uniforms.uTime.value = elapsed;
       silk.uniforms.uStrength.value = ribbonIntensity;
@@ -600,7 +602,7 @@ export function createMagicEffects() {
       silk.uniforms.uColorB.value.copy(secondaryColor);
       silk.mesh.scale.setScalar(1 + disperseAmount * 0.45);
 
-      const astrolabeIntensity = astrolabeBlend * treeReady * (0.26 + 0.74 * lightLevel);
+      const astrolabeIntensity = astrolabeBlend * treeReady * (0.06 + 0.6 * lightLevel);
       astrolabe.group.visible = astrolabeIntensity > 0.005;
       if (astrolabe.group.visible) {
         astrolabe.uniforms.uTime.value = elapsed;

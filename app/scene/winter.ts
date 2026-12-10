@@ -336,6 +336,13 @@ function createSnowfields(backdrop: THREE.Vector2, snowfall: ReturnType<typeof c
         float sparkTwinkle = pow(.5 + .5 * sin(uTime * 1.45 + sparkSeed * 84.), 8.0);
         float spark = step(.945, sparkSeed) * (1. - smoothstep(.05, .24, sparkDist))
                     * sparkTwinkle * detailFade * (1. - smoothstep(4., 18., length(p)));
+        // Finer secondary glints so the foreground powder reads as crystalline, not matte.
+        vec2 fineCell = floor(p * 27.);
+        float fineSeed = hash(fineCell + 2.7);
+        float fineDist = length(fract(p * 27.) - (.25 + .5 * vec2(hash(fineCell + 1.3), hash(fineCell + 6.6))));
+        float fineTwinkle = pow(.5 + .5 * sin(uTime * 2.3 + fineSeed * 131.), 12.0);
+        spark += .7 * step(.93, fineSeed) * (1. - smoothstep(.04, .2, fineDist))
+               * fineTwinkle * detailFade * (1. - smoothstep(2.5, 11., length(p)));
 
         float distance = max(-p.y, 0.);
         float mist = smoothstep(10., 85., distance);
@@ -374,8 +381,10 @@ function createSnowfields(backdrop: THREE.Vector2, snowfall: ReturnType<typeof c
         vec3 sparkColor = mix(vec3(.65, .78, .92), uTreeColor + vec3(.35), clamp(uLights * exp(-.22 * radius2), 0., 1.));
         snow += sparkColor * spark * (.14 + .24 * light + .42 * uLights * exp(-.24 * radius2));
 
-        // Recover continuous powder normal from the wind field for newly fallen snow.
+        // Recover continuous powder normal from the wind field for newly fallen snow,
+        // plus broad wind-sculpted dunes so open snowfields carry visible relief.
         float ripples = (.027 * (windrows - .5) + .003 * (frost - .5)) * smoothstep(.015, .5, depth);
+        if (uSite < .5) ripples += (.16 * (broad - .5) + .05 * (wind - .5)) * (1. - mist);
         vec3 surface = vec3(p.x, (uSite < .5 ? vGround.y : .13 * depth) + ripples, p.y);
         vec3 layerNormal = normalize(cross(dFdx(surface), dFdy(surface)));
         float relief = dot(layerNormal, sunDirection);
@@ -403,6 +412,13 @@ function createSnowfields(backdrop: THREE.Vector2, snowfall: ReturnType<typeof c
         powder += sparkColor * spark * .28;
 
         snow = uSite > .5 ? powder : mix(snow, powder, coverage);
+        if (uSite < .5) {
+          // Faint sky reflection: aurora curtains and sunset glow shimmer across the midground snow.
+          float reflectBand = smoothstep(5., 22., distance) * (1. - smoothstep(26., 70., distance));
+          float drift = .55 + .45 * noise2(vec2(p.x * .09 + uTime * .025, p.y * .05));
+          snow += uBackdrop.x * vec3(.010, .085, .060) * reflectBand * drift;
+          snow += uBackdrop.y * vec3(.090, .040, .016) * reflectBand * (.6 + .4 * light);
+        }
         gl_FragColor = vec4(snow, uSite > .5 ? coverage : 1.);
         #include <colorspace_fragment>
         gl_FragColor.rgb += (hash(gl_FragCoord.xy) - .5) / 265.;

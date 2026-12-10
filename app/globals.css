@@ -91,7 +91,7 @@ button:focus-visible, input[type="range"]:focus-visible {
   transition: opacity 0.6s var(--ease-out);
 }
 .woodland.dragging { cursor: grabbing; }
-.woodland:focus-visible { outline: 2px solid var(--ink); outline-offset: -5px; }
+.woodland:focus-visible { outline: 1px solid rgb(255 244 220 / 22%); outline-offset: -8px; }
 
 .ambient-vignette {
   position: absolute;
@@ -992,6 +992,23 @@ button:focus-visible, input[type="range"]:focus-visible {
 .panel-body::-webkit-scrollbar { width: 5px; }
 .panel-body::-webkit-scrollbar-thumb { background: rgb(228 232 220 / 32%); border-radius: 99px; }
 .panel-body::-webkit-scrollbar-track { background: transparent; }
+/* Soft bottom fade hints that long panels scroll; it disappears once the end is reached. */
+@property --panel-fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes panelFade {
+  from { --panel-fade: 28px; }
+  to { --panel-fade: 0px; }
+}
+@supports (animation-timeline: scroll()) {
+  .panel-body {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - var(--panel-fade)), transparent);
+    animation: panelFade linear both;
+    animation-timeline: scroll(self);
+  }
+}
 
 .place-list { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .place-column { display: flex; flex-direction: column; gap: 3px; }

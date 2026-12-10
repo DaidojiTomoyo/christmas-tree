@@ -540,6 +540,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     renderer.setPixelRatio(activeDpr);
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
+    fireworks.setAspect(camera.aspect);
     const headroom = Math.min(44, height * .05);
     const compactLandscape = height <= 480 && width >= 541;
     // Slimmer floating capsule HUD frees desktop/iPad stage while keeping portrait & short-phone greetings clear of gifts.
@@ -841,12 +842,14 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     );
 
     const { x: polar, y: sunset } = winter.backgroundMix;
+    // Stage dimming: once the tree is lit the surroundings settle back so its glow leads the frame.
+    const stage = 1 - effectiveLight * (.2 - .08 * indoors);
     skyLight.color.lerpColors(exteriorSky, interiorSky, indoors);
     skyLight.groundColor.lerpColors(exteriorGround, interiorGround, indoors);
-    skyLight.intensity = .94 - .55 * indoors - .16 * street + flashEnergy * .35 * (1 - indoors);
-    moon.intensity = 2.02 - 1.20 * indoors - .34 * street + flashEnergy * .55 * (1 - indoors);
-    fill.intensity = 1.44 - .96 * indoors - .25 * street;
-    scene.environmentIntensity = .58 - .31 * indoors - .09 * street;
+    skyLight.intensity = (.94 - .55 * indoors - .16 * street) * stage + flashEnergy * .35 * (1 - indoors);
+    moon.intensity = (2.02 - 1.20 * indoors - .34 * street) * stage + flashEnergy * .55 * (1 - indoors);
+    fill.intensity = (1.44 - .96 * indoors - .25 * street) * stage;
+    scene.environmentIntensity = (.58 - .31 * indoors - .09 * street) * (.5 + .5 * stage);
     parlor?.setLightLevel(indoors);
     if (indoors === 0 && background !== "living") renderer.shadowMap.enabled = false;
     moon.color.copy(moonColor).lerp(polarLight, polar).lerp(sunsetLight, sunset);
