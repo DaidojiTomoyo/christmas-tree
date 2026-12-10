@@ -542,8 +542,12 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     camera.aspect = width / height;
     const headroom = Math.min(44, height * .05);
     const compactLandscape = height <= 480 && width >= 541;
-    // Slimmer floating capsule HUD frees desktop stage while keeping portrait & landscape greetings clear of gifts.
-    const controlsSpace = compactLandscape ? 108 : width <= 640 ? 168 : Math.min(142, 70 + height * .094);
+    // Slimmer floating capsule HUD frees desktop/iPad stage while keeping portrait & short-phone greetings clear of gifts.
+    const controlsSpace = compactLandscape
+      ? 108
+      : width <= 640
+        ? (height < 720 ? 202 : 172)
+        : Math.min(144, 72 + height * .094);
     const frameHeight = Math.max(6.42 * height / Math.max(120, height - headroom - controlsSpace), 4.02 / camera.aspect);
     baseCameraDistance = frameHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
     camera.setViewOffset(width, height, 0, (controlsSpace - headroom) * .48, width, height);

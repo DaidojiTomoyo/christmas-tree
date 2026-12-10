@@ -84,6 +84,9 @@ export default function Home() {
   const [userPhotoCount, setUserPhotoCount] = useState(0);
   const [activePhoto, setActivePhoto] = useState<PhotoCardInfo | null>(null);
 
+  // Mobile-only gentle big-screen experience tip (dismissible & auto-hides cleanly)
+  const [deviceTipDismissed, setDeviceTipDismissed] = useState(false);
+
   // Webcam Gesture Engine state
   const [gestureActive, setGestureActive] = useState(false);
   const [gestureMode, setGestureMode] = useState<GestureMode>("idle");
@@ -390,6 +393,13 @@ export default function Home() {
     return () => clearTimeout(leaveTimer.current);
   }, [status, dismissLoader]);
 
+  // Auto-hide mobile big-screen tip cleanly after 9s once curtain has dismissed
+  useEffect(() => {
+    if (status !== "ready" || showLoader || deviceTipDismissed) return;
+    const timer = setTimeout(() => setDeviceTipDismissed(true), 9000);
+    return () => clearTimeout(timer);
+  }, [status, showLoader, deviceTipDismissed]);
+
   useEffect(() => {
     if (status !== "ready") return;
     const onActivity = () => wakeHud();
@@ -542,6 +552,22 @@ export default function Home() {
                 </ul>
               )}
             </aside>
+          )}
+
+          {/* Mobile-only gentle big-screen tip (hidden on iPad & Desktop via CSS) */}
+          {!showLoader && !deviceTipDismissed && !immersive && !wishBanner && !gestureActive && !musicPlaying && (
+            <div className="device-tip-pill" role="note" aria-label="在 iPad 或电脑上体验效果更佳">
+              <span className="device-tip-spark" aria-hidden="true">✦</span>
+              <span>iPad / 电脑体验更佳</span>
+              <button
+                type="button"
+                className="device-tip-close"
+                aria-label="关闭提示"
+                onClick={() => setDeviceTipDismissed(true)}
+              >
+                ×
+              </button>
+            </div>
           )}
 
           {/* Poetic floating wish sky banner */}

@@ -427,6 +427,11 @@ export default function OpeningCurtain({ ready, leaving, onEnterWithMusic }: Pro
           </svg>
           <span>开启配乐 · 步入冬夜</span>
         </button>
+
+        <p className="loader-device-tip">
+          <span aria-hidden="true">✦</span>
+          <span>在 iPad 或电脑上体验效果更佳</span>
+        </p>
       </div>
     </div>
   );

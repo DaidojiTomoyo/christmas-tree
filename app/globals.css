@@ -227,6 +227,56 @@ button:focus-visible, input[type="range"]:focus-visible {
 }
 .loader-sound-cta:active { transform: scale(0.96); }
 .loader-note-icon { width: 14px; height: 14px; color: var(--accent); flex: none; }
+.loader-device-tip {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 0;
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  color: rgb(255 232 184 / 76%);
+}
+
+/* Mobile-only floating big-screen experience tip (top-left symmetry with corner-meta; hidden on iPad & Desktop) */
+.device-tip-pill {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  z-index: 6;
+  display: none;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  max-width: calc(100dvw - 160px);
+  padding: 0 5px 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 234 188 / 28%);
+  background: rgb(14 22 32 / 78%);
+  -webkit-backdrop-filter: blur(12px) saturate(1.25);
+  backdrop-filter: blur(12px) saturate(1.25);
+  color: rgb(252 246 232 / 92%);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgb(255 250 236 / 18%), 0 8px 22px rgb(3 8 15 / 42%);
+  animation: greetingRise 0.45s var(--ease-out) both;
+}
+.device-tip-spark {
+  font-size: 10px;
+  color: var(--accent);
+}
+.device-tip-close {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  line-height: 1;
+  color: rgb(232 236 230 / 68%);
+  background: rgb(255 255 255 / 7%);
+}
+.device-tip-close:active { transform: scale(0.92); }
 
 /* Status / unavailable screen */
 .status-overlay {
@@ -1848,9 +1898,51 @@ button:focus-visible, input[type="range"]:focus-visible {
   .snow-actions button:hover, .magic-reset:hover { color: var(--accent); background-color: rgb(255 250 236 / 7%); }
 }
 
-@media (max-width: 780px) {
+/* Touch devices (phones & iPads) show touch-friendly interaction hint */
+@media (max-width: 920px), (hover: none) and (pointer: coarse) {
   .hint-desktop { display: none; }
   .hint-mobile { display: inline; }
+}
+
+/* iPad Portrait & Compact Tablet (721px - 920px): sleek 1-row capsule + well-proportioned popovers */
+@media (min-width: 721px) and (max-width: 920px) {
+  .scene-panel {
+    --edge: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+    --base: max(20px, env(safe-area-inset-bottom));
+    --strip-height: 50px;
+  }
+  .caption-strip {
+    gap: 4px;
+    padding: 5px 7px 5px 8px;
+  }
+  .dock-divider { margin-inline: 4px; }
+  .pill-trigger {
+    height: 36px;
+    padding: 0 9px;
+    gap: 5px;
+    font-size: 13px;
+  }
+  .picker-place-menu .pill-text { font-size: 14px; }
+  .light-button {
+    height: 36px;
+    padding: 0 12px 0 10px;
+    gap: 5px;
+    font-size: 12.5px;
+  }
+  .orb-button { width: 34px; height: 34px; }
+  .paper-panel {
+    --panel-width: min(384px, calc(100dvw - var(--edge) * 2));
+    max-height: min(62dvh, calc(100dvh - var(--base) - var(--strip-height) - 28px));
+  }
+  .panel-place-menu { --panel-width: min(440px, calc(100dvw - var(--edge) * 2)); }
+  .studio-modal { width: min(720px, 100%); }
+  .studio-grid { grid-template-columns: 1.02fr 0.98fr; gap: 16px; padding: 16px; }
+}
+
+/* Phones & Narrow Portrait Viewports (<= 720px) */
+@media (max-width: 720px) {
+  .loader-device-tip,
+  .device-tip-pill { display: inline-flex; }
   .scene-panel {
     --edge: max(12px, env(safe-area-inset-left), env(safe-area-inset-right));
     --base: max(10px, env(safe-area-inset-bottom));
@@ -1884,7 +1976,7 @@ button:focus-visible, input[type="range"]:focus-visible {
   .pill-leading { width: 14px; height: 14px; }
   .mini-orb { width: 11px; height: 11px; }
   .caret { width: 9px; height: 9px; }
-  .playback { justify-content: space-between; gap: 4px; }
+  .playback { justify-content: space-between; gap: 5px; }
   .light-button { flex: 1; height: 38px; padding: 0 10px; font-size: 12px; gap: 4px; }
   .orb-button { width: 34px; height: 34px; }
   .now-playing-meta { top: max(10px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); }
@@ -1897,13 +1989,13 @@ button:focus-visible, input[type="range"]:focus-visible {
   .greeting-sub { font-size: 11.5px; gap: 6px; }
   .rule-line { width: 14px; }
   .paper-panel {
-    left: var(--edge);
-    --panel-width: calc(100dvw - var(--edge) * 2);
+    --panel-width: min(440px, calc(100dvw - var(--edge) * 2));
+    left: calc(50dvw - var(--panel-width) * 0.5);
     max-height: min(58dvh, calc(100dvh - var(--strip-height) - var(--base) - 16px));
   }
   .panel-header, .panel-body { padding-inline: 15px; }
   .corner-meta { --corner-edge: max(12px, env(safe-area-inset-right)); --corner-top: max(10px, env(safe-area-inset-top)); }
-  .paper-panel.legal-panel { right: var(--corner-edge); }
+  .paper-panel.legal-panel { right: var(--corner-edge); left: auto; }
   .studio-backdrop { padding: 12px; }
   .studio-modal { max-height: 92dvh; border-radius: 18px; }
   .studio-grid { grid-template-columns: 1fr; gap: 14px; padding: 14px; }
@@ -1915,16 +2007,18 @@ button:focus-visible, input[type="range"]:focus-visible {
 
 @media (max-width: 375px) {
   .scene-panel { --edge: max(8px, env(safe-area-inset-left), env(safe-area-inset-right)); }
-  .caption-strip { padding: 6px 7px; }
+  .caption-strip { padding: 6px 8px; }
   .pill-trigger { font-size: 11.5px; padding: 0 4px; gap: 3px; }
   .picker-place-menu .pill-text { font-size: 13px; }
-  .playback { gap: 3px; }
-  .light-button { padding: 0 8px; font-size: 11.5px; }
+  .playback { gap: 4px; }
+  .light-button { flex: 1 1 auto; max-width: 116px; padding: 0 8px; font-size: 11.5px; margin-right: 2px; }
   .orb-button { width: 32px; height: 32px; }
   .choice-copy small { display: none; }
 }
 
 @media (max-height: 480px) and (min-width: 541px) {
+  .loader-device-tip,
+  .device-tip-pill { display: inline-flex; }
   .scene-panel {
     --edge: max(12px, env(safe-area-inset-left), env(safe-area-inset-right));
     --base: max(6px, env(safe-area-inset-bottom));
