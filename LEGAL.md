@@ -41,7 +41,8 @@
 ## 五、隐私与访问统计说明
 
 1. 本项目为纯前端静态站点，不设用户注册、登录、后端数据库或表单收集功能，不主动收集或存储用户的个人身份信息（PII）。
-2. 若托管平台（如 Cloudflare）或第三方自行克隆、修改并重新部署本项目时开启了平台侧访问统计、CDN 日志或其他第三方服务，相关数据处理与隐私合规由对应平台或部署方自行负责。
+2. 在线演示站点托管于 **Cloudflare** 并启用 **Cloudflare Web Analytics**，仅以**无 Cookie、不进行跨站用户追踪**的方式统计基础页面浏览量与加载性能指标；相关边缘网络与统计数据处理遵循 [Cloudflare 官方隐私政策](https://www.cloudflare.com/privacypolicy/)。
+3. 若第三方自行克隆、修改并重新部署本项目，其所选托管平台及自行启用的任何统计、广告、埋点或后端服务均由部署方自行负责并承担相应的数据合规与隐私告知义务。
 
 ---
 
@@ -60,4 +61,4 @@ This project is licensed under the [MIT License](./LICENSE) — you are free to 
 
 **Photosensitivity Notice:** This application uses real-time WebGL rendering with twinkling lights and firework flashes. Users sensitive to flashing lights should enable OS-level **Reduced Motion** (`prefers-reduced-motion`) or discontinue viewing immediately.
 
-**Privacy Notice:** This is a pure client-side static web application and does not collect or store personal data. Anyone self-hosting or modifying this project is solely responsible for their own legal compliance and platform analytics disclosures.
+**Privacy & Analytics Notice:** This is a pure client-side static web application and does not collect or store personal data. The hosted demo runs on **Cloudflare** with **Cloudflare Web Analytics**, providing privacy-first, cookie-less pageview and performance metrics governed by the [Cloudflare Privacy Policy](https://www.cloudflare.com/privacypolicy/). Anyone self-hosting or modifying this project is solely responsible for their own legal compliance and privacy disclosures.

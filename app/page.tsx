@@ -234,8 +234,8 @@ export default function Home() {
                   <p>本项目完全按「现状」提供，不作任何明示或暗示担保。因访问、使用、传播、修改或自行部署本项目产生的任何直接或间接后果与法律责任，均由使用者及传播者自行承担，原作者不承担任何责任。</p>
                 </div>
                 <div className="legal-block">
-                  <h3>观景安全与隐私提示</h3>
-                  <p>页面含 WebGL 实时渲染、闪烁灯效与烟花闪光，对闪烁光敏感者请开启系统「减弱动态效果」；纯前端静态站点不收集任何个人身份信息。</p>
+                  <h3>观景安全与隐私统计</h3>
+                  <p>页面含 WebGL 实时渲染、闪烁灯效与烟花闪光，对闪烁光敏感者请开启系统「减弱动态效果」；本站不收集个人身份信息，线上版托管于 Cloudflare 并通过 Cloudflare Web Analytics 进行无 Cookie 匿名访问与性能统计。</p>
                 </div>
                 <div className="legal-links">
                   <a href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub 源码 ↗</a>
