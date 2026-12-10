@@ -1,16 +1,25 @@
 import * as THREE from "three";
+import type { FireworkPreset } from "./settings";
 
-const MAX_PARTICLES = 1800;
+const MAX_PARTICLES = 2600;
 const GRAVITY = -2.35;
+const TAU = Math.PI * 2;
 
-type BurstStyle = "willow" | "chrysanthemum" | "ring" | "cascade";
+type BurstStyle = Exclude<FireworkPreset, "auto">;
 
-const BURST_PALETTES: ReadonlyArray<[THREE.Color, THREE.Color]> = [
-  [new THREE.Color(1.0, 0.78, 0.30), new THREE.Color(1.0, 0.42, 0.14)], // champagne & amber willow
-  [new THREE.Color(1.0, 0.28, 0.42), new THREE.Color(1.0, 0.80, 0.38)], // ruby & gold chrysanthemum
-  [new THREE.Color(0.32, 0.96, 0.82), new THREE.Color(0.56, 0.48, 1.0)], // aurora mint & violet
-  [new THREE.Color(0.52, 0.84, 1.0), new THREE.Color(0.95, 0.98, 1.0)], // diamond frost blue
-  [new THREE.Color(1.0, 0.56, 0.74), new THREE.Color(1.0, 0.86, 0.52)], // rose pearl & gold
+type FireworkAudioHooks = {
+  onLaunch?: (panX: number) => void;
+  onDetonate?: (panX: number, crackleIntensity: number) => void;
+  onCrossetteSplit?: (panX: number) => void;
+};
+
+const BURST_PALETTES: ReadonlyArray<[THREE.Color, THREE.Color, THREE.Color]> = [
+  [new THREE.Color(1.0, 0.80, 0.34), new THREE.Color(1.0, 0.44, 0.14), new THREE.Color(1.0, 0.96, 0.78)], // champagne & amber gold
+  [new THREE.Color(1.0, 0.24, 0.42), new THREE.Color(1.0, 0.80, 0.36), new THREE.Color(0.30, 0.92, 0.72)], // festive ruby-gold-emerald
+  [new THREE.Color(0.28, 0.98, 0.82), new THREE.Color(0.56, 0.44, 1.0), new THREE.Color(0.74, 0.98, 1.0)], // aurora mint-violet
+  [new THREE.Color(0.46, 0.82, 1.0), new THREE.Color(0.92, 0.97, 1.0), new THREE.Color(0.68, 0.62, 1.0)], // diamond ice sapphire
+  [new THREE.Color(1.0, 0.42, 0.72), new THREE.Color(1.0, 0.84, 0.56), new THREE.Color(0.86, 0.52, 1.0)], // rose pearl & champagne
+  [new THREE.Color(1.0, 0.64, 0.24), new THREE.Color(0.32, 0.88, 1.0), new THREE.Color(1.0, 0.38, 0.66)], // sunset carnival
 ];
 
 type Shell = {
@@ -27,20 +36,35 @@ type Shell = {
   paletteIndex: number;
 };
 
-// Pre-allocated 3D fireworks engine with ascending rockets, 4 burst geometries,
-// secondary crackle strobe, and a live sky-flash energy readout.
-export function createFireworks() {
+type SubShell = {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  age: number;
+  fuse: number;
+  trailTimer: number;
+  colorA: THREE.Color;
+  colorB: THREE.Color;
+};
+
+// Pre-allocated 10-style 3D fireworks engine with ascending rockets, mid-air Crossette sub-splits,
+// curved trailing embers, crackle strobes, stereo audio hooks, and live sky-flash energy.
+export function createFireworks(hooks?: FireworkAudioHooks) {
   const positions = new Float32Array(MAX_PARTICLES * 3);
   const velocities = new Float32Array(MAX_PARTICLES * 3);
   const colors = new Float32Array(MAX_PARTICLES * 3);
-  // meta: [age, life, size, flags (bit-packed: 0 normal, 1 willow trail, 2 strobe crackle, 3 rocket core)]
+  // meta: [age, life, size, kind (0 normal, 1 long trail, 2 strobe crackle, 3 flash core)]
   const meta = new Float32Array(MAX_PARTICLES * 4);
-  const drag = new Float32Array(MAX_PARTICLES);
+  const logDrag = new Float32Array(MAX_PARTICLES);
   const alive = new Uint8Array(MAX_PARTICLES);
 
   let cursor = 0;
   let activeCount = 0;
   const shells: Shell[] = [];
+  const subShells: SubShell[] = [];
   let flashEnergy = 0;
   const flashColor = new THREE.Color(1, 0.75, 0.35);
 
@@ -87,15 +111,14 @@ export function createFireworks() {
         float t = clamp(age / life, 0., 1.);
         float fade = (1. - smoothstep(.18, 1., t)) * smoothstep(0., .04, t);
         if (vKind > 1.5 && vKind < 2.5) {
-          // Crackle strobe sparks blink brightly near the end of their arc
           float strobe = step(.52, fract(sin(dot(position.xy, vec2(12.9, 78.2)) + clock * 14.) * 437.5));
-          fade *= .35 + 1.15 * strobe * smoothstep(.25, .85, t);
+          fade *= .35 + 1.15 * strobe * smoothstep(.22, .86, t);
         }
-        vColor = mix(vec3(1., .98, .92), color, smoothstep(0., .24, t));
+        vColor = mix(vec3(1., .98, .92), color, smoothstep(0., .22, t));
         vAlpha = fade;
         vec4 eye = modelViewMatrix * vec4(position, 1.);
         gl_Position = projectionMatrix * eye;
-        float shrink = mix(1.18, .42, t);
+        float shrink = mix(1.2, .40, t);
         gl_PointSize = clamp(size * shrink * viewportHeight * projectionMatrix[1][1] / max(1., -2. * eye.z), 1.4, 34.);
       }`,
     fragmentShader: `
@@ -158,18 +181,27 @@ export function createFireworks() {
     meta[i * 4 + 1] = life;
     meta[i * 4 + 2] = size;
     meta[i * 4 + 3] = kind;
-    drag[i] = airDrag;
+    logDrag[i] = Math.log(airDrag);
   }
 
+  // Reusable scratch objects to keep per-detonation & per-frame GC at zero
   const tmpColor = new THREE.Color();
+  const whiteTint = new THREE.Color(1, 1, 1);
+  const warmTailTint = new THREE.Color(1, 0.9, 0.6);
+  const scratchEuler = new THREE.Euler();
+  const scratchDir = new THREE.Vector3();
+
   function detonate(shell: Shell) {
-    const [colA, colB] = BURST_PALETTES[shell.paletteIndex % BURST_PALETTES.length];
+    const [colA, colB, colC] = BURST_PALETTES[shell.paletteIndex % BURST_PALETTES.length];
     flashEnergy = Math.min(1.0, flashEnergy + 0.85);
     flashColor.copy(colA);
+    const panX = THREE.MathUtils.clamp(shell.x / 7.5, -0.8, 0.8);
+    const crackleAmt = shell.style === "kamuro" || shell.style === "willow" || shell.style === "crossette" ? 1.25 : 0.92;
+    hooks?.onDetonate?.(panX, crackleAmt);
 
-    // Central bright flash core burst
+    // Bright detonation flash core
     for (let k = 0; k < 14; k++) {
-      const a = Math.random() * Math.PI * 2;
+      const a = Math.random() * TAU;
       const e = (Math.random() - 0.5) * Math.PI;
       const spd = 0.6 + Math.random() * 1.4;
       spawnParticle(
@@ -177,134 +209,244 @@ export function createFireworks() {
         Math.cos(a) * Math.cos(e) * spd,
         Math.sin(e) * spd,
         Math.sin(a) * Math.cos(e) * spd,
-        tmpColor.copy(colA).lerp(new THREE.Color(1, 1, 1), 0.55),
-        0.55 + Math.random() * 0.35,
+        tmpColor.copy(colA).lerp(whiteTint, 0.55),
+        0.5 + Math.random() * 0.3,
         0.46,
         3,
         0.92,
       );
     }
 
-    if (shell.style === "willow") {
-      const count = 95;
+    if (shell.style === "kamuro") {
+      // Dense glittering golden waterfall crown that cascades slowly down
+      const count = 132;
       for (let i = 0; i < count; i++) {
         const phi = Math.acos(1 - 2 * ((i + 0.5) / count));
-        const theta = i * 2.399963 + (Math.random() - 0.5) * 0.18;
-        const speed = 3.8 + Math.random() * 2.1;
-        const vx = Math.sin(phi) * Math.cos(theta) * speed;
-        const vy = Math.cos(phi) * speed + 0.4;
-        const vz = Math.sin(phi) * Math.sin(theta) * speed * 0.65;
-        tmpColor.copy(colA).lerp(colB, Math.random());
-        spawnParticle(shell.x, shell.y, shell.z, vx, vy, vz, tmpColor, 2.25 + Math.random() * 0.75, 0.24, 1, 0.968);
-      }
-    } else if (shell.style === "ring") {
-      const count = 78;
-      const tiltX = (Math.random() - 0.5) * 0.85;
-      const tiltZ = (Math.random() - 0.5) * 0.65;
-      const rot = new THREE.Euler(tiltX, 0, tiltZ);
-      const dir = new THREE.Vector3();
-      for (let i = 0; i < count; i++) {
-        const a = (i / count) * Math.PI * 2;
-        const speed = 4.6 + (Math.random() - 0.5) * 0.45;
-        dir.set(Math.cos(a) * speed, (Math.random() - 0.5) * 0.35, Math.sin(a) * speed).applyEuler(rot);
-        tmpColor.copy(i % 2 === 0 ? colA : colB);
-        spawnParticle(shell.x, shell.y, shell.z, dir.x, dir.y, dir.z, tmpColor, 1.8 + Math.random() * 0.45, 0.27, 2, 0.962);
-      }
-      // Inner core sphere
-      for (let i = 0; i < 32; i++) {
-        const phi = Math.acos(1 - 2 * ((i + 0.5) / 32));
-        const theta = i * 2.399963;
-        const spd = 2.0 + Math.random() * 0.5;
+        const theta = i * 2.399963 + (Math.random() - 0.5) * 0.14;
+        const spd = 4.2 + Math.random() * 2.3;
+        tmpColor.copy(colA).lerp(colC, Math.random() * 0.6);
         spawnParticle(
           shell.x, shell.y, shell.z,
           Math.sin(phi) * Math.cos(theta) * spd,
-          Math.cos(phi) * spd,
-          Math.sin(phi) * Math.sin(theta) * spd,
-          colB,
-          1.35 + Math.random() * 0.35,
-          0.22,
-          0,
-          0.955,
+          Math.cos(phi) * spd + 0.7,
+          Math.sin(phi) * Math.sin(theta) * spd * 0.65,
+          tmpColor,
+          2.6 + Math.random() * 0.8,
+          0.25,
+          1,
+          0.964,
         );
       }
-    } else if (shell.style === "cascade") {
-      const count = 88;
+    } else if (shell.style === "crossette") {
+      // Iconic multi-stage Crossette: 10 glowing sub-shells fly out & split mid-air!
+      const branches = 10;
+      for (let b = 0; b < branches; b++) {
+        const phi = Math.acos(1 - 2 * ((b + 0.5) / branches));
+        const theta = b * 2.399963 + Math.random() * 0.3;
+        const spd = 4.6 + Math.random() * 1.1;
+        subShells.push({
+          x: shell.x,
+          y: shell.y,
+          z: shell.z,
+          vx: Math.sin(phi) * Math.cos(theta) * spd,
+          vy: Math.cos(phi) * spd + 0.85,
+          vz: Math.sin(phi) * Math.sin(theta) * spd * 0.65,
+          age: 0,
+          fuse: 0.42 + Math.random() * 0.2,
+          trailTimer: 0,
+          colorA: (b % 2 === 0 ? colA : colB).clone(),
+          colorB: colC.clone(),
+        });
+      }
+    } else if (shell.style === "saturn") {
+      // Dual counter-tilted intersecting luminous rings + shimmering planetary core
+      for (let r = 0; r < 2; r++) {
+        const count = 64;
+        scratchEuler.set(r === 0 ? 0.52 : -0.48, 0, r === 0 ? -0.34 : 0.38);
+        const radiusSpd = r === 0 ? 5.2 : 3.7;
+        for (let i = 0; i < count; i++) {
+          const a = (i / count) * TAU;
+          scratchDir.set(Math.cos(a) * radiusSpd, (Math.random() - 0.5) * 0.25, Math.sin(a) * radiusSpd).applyEuler(scratchEuler);
+          tmpColor.copy(r === 0 ? colA : colB).lerp(colC, i % 3 === 0 ? 0.5 : 0);
+          spawnParticle(shell.x, shell.y, shell.z, scratchDir.x, scratchDir.y, scratchDir.z, tmpColor, 1.9 + Math.random() * 0.45, 0.26, 2, 0.962);
+        }
+      }
+      for (let i = 0; i < 36; i++) {
+        const phi = Math.acos(1 - 2 * ((i + 0.5) / 36));
+        const theta = i * 2.399963;
+        const spd = 1.85 + Math.random() * 0.45;
+        spawnParticle(shell.x, shell.y, shell.z, Math.sin(phi) * Math.cos(theta) * spd, Math.cos(phi) * spd, Math.sin(phi) * Math.sin(theta) * spd, colC, 1.45, 0.23, 0, 0.955);
+      }
+    } else if (shell.style === "heart") {
+      // Double-layered glowing rose-gold heart facing the viewer
+      const yaw = (Math.random() - 0.5) * 0.42;
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      for (const [layerCount, scaleBase, tint] of [[86, 0.30, colA], [48, 0.19, colB]] as const) {
+        for (let i = 0; i < layerCount; i++) {
+          const t = (i / layerCount) * TAU;
+          const hx = 16 * Math.pow(Math.sin(t), 3);
+          const hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+          const sc = scaleBase + (Math.random() - 0.5) * 0.025;
+          tmpColor.copy(tint).lerp(colC, i % 4 === 0 ? 0.45 : 0);
+          spawnParticle(
+            shell.x, shell.y, shell.z,
+            hx * sc * cy, hy * sc + 0.55, hx * sc * sy + (Math.random() - 0.5) * 0.4,
+            tmpColor, 2.0 + Math.random() * 0.45, 0.28, i % 4 === 0 ? 2 : 1, 0.962,
+          );
+        }
+      }
+    } else if (shell.style === "star") {
+      // Nested double 5-point celestial star burst
+      for (const [count, mult, col] of [[90, 1.0, colA], [45, 0.58, colC]] as const) {
+        for (let i = 0; i < count; i++) {
+          const t = (i / count) * TAU;
+          const seg = ((t / TAU) * 10) % 2;
+          const armR = seg < 1 ? (1.0 - seg * 0.56) : (0.44 + (seg - 1) * 0.56);
+          const spd = (2.2 + armR * 3.5) * mult * (0.95 + Math.random() * 0.1);
+          tmpColor.copy(armR > 0.78 ? colB : col);
+          spawnParticle(
+            shell.x, shell.y, shell.z,
+            Math.cos(t + Math.PI / 2) * spd, Math.sin(t + Math.PI / 2) * spd + 0.45, (Math.random() - 0.5) * 0.6,
+            tmpColor, 1.9 + Math.random() * 0.4, 0.27, armR > 0.76 ? 2 : 0, 0.960,
+          );
+        }
+      }
+    } else if (shell.style === "spiral") {
+      // 4 sweeping galaxy-spiral pinwheel arms
+      const arms = 4;
+      const perArm = 30;
+      for (let arm = 0; arm < arms; arm++) {
+        for (let j = 0; j < perArm; j++) {
+          const u = j / perArm;
+          const a = arm * (TAU / arms) + u * 2.55;
+          const spd = 1.1 + u * 4.8;
+          tmpColor.copy(colA).lerp(colB, u).lerp(colC, Math.max(0, u - 0.65) * 2);
+          spawnParticle(
+            shell.x, shell.y, shell.z,
+            Math.cos(a) * spd, Math.sin(a) * spd + 0.35, (u - 0.5) * 1.4,
+            tmpColor, 1.65 + u * 0.75, 0.25, j % 4 === 0 ? 2 : 1, 0.964,
+          );
+        }
+      }
+    } else if (shell.style === "palm") {
+      // 9 sweeping silver-gold curved palm fronds with heavy ember tails
+      const fronds = 9;
+      for (let f = 0; f < fronds; f++) {
+        const a = (f / fronds) * TAU + Math.random() * 0.25;
+        const elev = 0.25 + Math.random() * 0.55;
+        for (let k = 0; k < 12; k++) {
+          const u = 0.42 + (k / 12) * 0.68;
+          const spd = 5.4 * u;
+          tmpColor.copy(colC).lerp(colA, k / 12);
+          spawnParticle(
+            shell.x, shell.y, shell.z,
+            Math.cos(a) * Math.cos(elev) * spd + (Math.random() - 0.5) * 0.25,
+            Math.sin(elev) * spd + 1.2 + (Math.random() - 0.5) * 0.25,
+            Math.sin(a) * Math.cos(elev) * spd * 0.65,
+            tmpColor, 2.2 + Math.random() * 0.55, 0.28, 1, 0.966,
+          );
+        }
+      }
+    } else if (shell.style === "butterfly") {
+      // Symmetrical luminous butterfly wing curve
+      const count = 112;
       for (let i = 0; i < count; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const spread = 1.2 + Math.random() * 4.2;
-        const up = 1.4 + Math.random() * 3.6;
+        const t = (i / count) * TAU;
+        const r = Math.exp(Math.cos(t)) - 2 * Math.cos(4 * t) - Math.pow(Math.sin(t / 12), 5);
+        const vx = Math.sin(t) * r * 1.48;
+        const vy = Math.cos(t) * r * 1.48 + 0.5;
+        tmpColor.copy(Math.abs(r) > 2.1 ? colB : colA).lerp(colC, i % 5 === 0 ? 0.5 : 0);
+        spawnParticle(
+          shell.x, shell.y, shell.z,
+          vx, vy, (Math.random() - 0.5) * 0.75,
+          tmpColor, 1.95 + Math.random() * 0.45, 0.26, i % 4 === 0 ? 2 : 0, 0.960,
+        );
+      }
+    } else if (shell.style === "peony") {
+      // Triple-layer chromatic Peony sphere (outer, mid, inner)
+      const layers: ReadonlyArray<[number, number, THREE.Color]> = [
+        [82, 5.1, colA],
+        [52, 3.3, colB],
+        [30, 1.7, colC],
+      ];
+      for (const [count, spdBase, col] of layers) {
+        for (let i = 0; i < count; i++) {
+          const phi = Math.acos(1 - 2 * ((i + 0.5) / count));
+          const theta = i * 2.399963 + (Math.random() - 0.5) * 0.14;
+          const spd = spdBase * (0.90 + Math.random() * 0.22);
+          spawnParticle(
+            shell.x, shell.y, shell.z,
+            Math.sin(phi) * Math.cos(theta) * spd,
+            Math.cos(phi) * spd,
+            Math.sin(phi) * Math.sin(theta) * spd * 0.7,
+            col, 1.65 + Math.random() * 0.48, 0.25, i % 4 === 0 ? 2 : 0, 0.958,
+          );
+        }
+      }
+    } else {
+      // Classic weeping golden Willow
+      const count = 104;
+      for (let i = 0; i < count; i++) {
+        const phi = Math.acos(1 - 2 * ((i + 0.5) / count));
+        const theta = i * 2.399963 + (Math.random() - 0.5) * 0.18;
+        const speed = 3.9 + Math.random() * 2.1;
         tmpColor.copy(colA).lerp(colB, Math.random());
         spawnParticle(
           shell.x, shell.y, shell.z,
-          Math.cos(a) * spread,
-          up,
-          Math.sin(a) * spread * 0.6,
-          tmpColor,
-          2.1 + Math.random() * 0.8,
-          0.25,
-          i % 3 === 0 ? 2 : 1,
-          0.972,
-        );
-      }
-    } else {
-      // Double-layered Chrysanthemum with crackling outer ring
-      const outer = 88;
-      for (let i = 0; i < outer; i++) {
-        const phi = Math.acos(1 - 2 * ((i + 0.5) / outer));
-        const theta = i * 2.399963 + (Math.random() - 0.5) * 0.14;
-        const speed = 4.4 + Math.random() * 1.1;
-        tmpColor.copy(colA).lerp(colB, Math.random() * 0.35);
-        spawnParticle(
-          shell.x, shell.y, shell.z,
           Math.sin(phi) * Math.cos(theta) * speed,
-          Math.cos(phi) * speed,
-          Math.sin(phi) * Math.sin(theta) * speed * 0.7,
-          tmpColor,
-          1.75 + Math.random() * 0.5,
-          0.26,
-          i % 4 === 0 ? 2 : 0,
-          0.960,
-        );
-      }
-      const inner = 42;
-      for (let i = 0; i < inner; i++) {
-        const phi = Math.acos(1 - 2 * ((i + 0.5) / inner));
-        const theta = i * 2.399963;
-        const speed = 2.3 + Math.random() * 0.6;
-        spawnParticle(
-          shell.x, shell.y, shell.z,
-          Math.sin(phi) * Math.cos(theta) * speed,
-          Math.cos(phi) * speed,
-          Math.sin(phi) * Math.sin(theta) * speed * 0.7,
-          colB,
-          1.45 + Math.random() * 0.4,
-          0.23,
-          2,
-          0.955,
+          Math.cos(phi) * speed + 0.45,
+          Math.sin(phi) * Math.sin(theta) * speed * 0.65,
+          tmpColor, 2.3 + Math.random() * 0.75, 0.24, 1, 0.968,
         );
       }
     }
   }
 
+  function splitSubShell(sub: SubShell) {
+    const panX = THREE.MathUtils.clamp(sub.x / 7.5, -0.8, 0.8);
+    hooks?.onCrossetteSplit?.(panX);
+    const count = 18;
+    for (let i = 0; i < count; i++) {
+      const phi = Math.acos(1 - 2 * ((i + 0.5) / count));
+      const theta = i * 2.399963;
+      const spd = 2.0 + Math.random() * 0.85;
+      tmpColor.copy(i % 2 === 0 ? sub.colorA : sub.colorB);
+      spawnParticle(
+        sub.x, sub.y, sub.z,
+        Math.sin(phi) * Math.cos(theta) * spd,
+        Math.cos(phi) * spd,
+        Math.sin(phi) * Math.sin(theta) * spd * 0.7,
+        tmpColor,
+        1.15 + Math.random() * 0.35,
+        0.22,
+        2,
+        0.954,
+      );
+    }
+  }
+
   let styleCycle = 0;
-  const styles: BurstStyle[] = ["willow", "chrysanthemum", "ring", "cascade"];
+  let preset: FireworkPreset = "auto";
+  const allStyles: BurstStyle[] = [
+    "kamuro", "crossette", "heart", "saturn", "star",
+    "spiral", "palm", "peony", "butterfly", "willow",
+  ];
   let autoTimer = 0.8;
 
-  function launch(indoors: boolean, preferredPalette?: number, sideBias?: number) {
-    const style = styles[styleCycle++ % styles.length];
+  function launch(indoors: boolean, preferredPalette?: number, sideBias?: number, forcedStyle?: BurstStyle) {
+    const style: BurstStyle = forcedStyle ?? (preset === "auto" ? allStyles[styleCycle++ % allStyles.length] : preset);
     const paletteIndex = preferredPalette ?? Math.floor(Math.random() * BURST_PALETTES.length);
-    // Keep fireworks visible outside the French window (x: 2.2..6.8, z: -20..-25) when indoors!
     const x = indoors
       ? 2.4 + Math.random() * 4.4
-      : (sideBias !== undefined ? sideBias : (Math.random() < 0.5 ? -1 : 1)) * (2.6 + Math.random() * 4.8);
+      : (sideBias !== undefined ? sideBias : (Math.random() < 0.5 ? -1 : 1)) * (2.5 + Math.random() * 4.9);
     const z = indoors ? (-20.5 - Math.random() * 4.5) : (-12.5 - Math.random() * 7.5);
-    const targetY = indoors ? (4.6 + Math.random() * 2.4) : (6.6 + Math.random() * 2.8);
+    const targetY = indoors ? (4.6 + Math.random() * 2.4) : (6.6 + Math.random() * 2.9);
     shells.push({
       x: x * 0.88,
       y: indoors ? 1.4 : 0.4,
       z,
       vx: (x - x * 0.88) * 1.15 + (Math.random() - 0.5) * 0.4,
-      vy: 8.8 + Math.random() * 2.4,
+      vy: 9.0 + Math.random() * 2.4,
       vz: 0,
       targetY,
       age: 0,
@@ -312,6 +454,7 @@ export function createFireworks() {
       style,
       paletteIndex,
     });
+    hooks?.onLaunch?.(THREE.MathUtils.clamp(x / 7.5, -0.7, 0.7));
     points.visible = true;
   }
 
@@ -328,6 +471,9 @@ export function createFireworks() {
     points,
     launch,
     launchSalvo,
+    setPreset(next: FireworkPreset) {
+      preset = next;
+    },
     get flashEnergy() { return flashEnergy; },
     flashColor,
     update(dt: number, elapsed: number, autoShow: boolean, indoors: boolean, reducedMotion: boolean) {
@@ -341,13 +487,12 @@ export function createFireworks() {
         autoTimer -= dt;
         if (autoTimer <= 0) {
           launch(indoors);
-          autoTimer = indoors ? (1.9 + Math.random() * 1.6) : (1.25 + Math.random() * 1.45);
+          autoTimer = indoors ? (1.9 + Math.random() * 1.6) : (1.2 + Math.random() * 1.45);
         }
       }
 
       flashEnergy = Math.max(0, flashEnergy - dt * 1.65);
 
-      // Advance ascending shells and emit glittering rocket tails
       for (let s = shells.length - 1; s >= 0; s--) {
         const sh = shells[s];
         sh.age += dt;
@@ -357,13 +502,13 @@ export function createFireworks() {
         sh.vy += GRAVITY * 0.35 * dt;
         sh.trailTimer -= dt;
         if (sh.trailTimer <= 0) {
-          sh.trailTimer = 0.022;
+          sh.trailTimer = 0.024;
           const [colA] = BURST_PALETTES[sh.paletteIndex % BURST_PALETTES.length];
           spawnParticle(
             sh.x, sh.y, sh.z,
-            (Math.random() - 0.5) * 0.35, -0.8 - Math.random() * 0.6, (Math.random() - 0.5) * 0.25,
-            tmpColor.copy(colA).lerp(new THREE.Color(1, 0.9, 0.6), 0.6),
-            0.38 + Math.random() * 0.22,
+            (Math.random() - 0.5) * 0.32, -0.8 - Math.random() * 0.55, (Math.random() - 0.5) * 0.22,
+            tmpColor.copy(colA).lerp(warmTailTint, 0.6),
+            0.36 + Math.random() * 0.2,
             0.16,
             0,
             0.94,
@@ -375,7 +520,26 @@ export function createFireworks() {
         }
       }
 
-      if (activeCount === 0 && shells.length === 0) {
+      // Advance Crossette secondary sub-shells
+      for (let s = subShells.length - 1; s >= 0; s--) {
+        const sub = subShells[s];
+        sub.age += dt;
+        sub.x += sub.vx * dt;
+        sub.y += sub.vy * dt;
+        sub.z += sub.vz * dt;
+        sub.vy += GRAVITY * 0.65 * dt;
+        sub.trailTimer -= dt;
+        if (sub.trailTimer <= 0) {
+          sub.trailTimer = 0.03;
+          spawnParticle(sub.x, sub.y, sub.z, sub.vx * 0.1, sub.vy * 0.1, sub.vz * 0.1, sub.colorA, 0.3, 0.15, 0, 0.92);
+        }
+        if (sub.age >= sub.fuse) {
+          splitSubShell(sub);
+          subShells.splice(s, 1);
+        }
+      }
+
+      if (activeCount === 0 && shells.length === 0 && subShells.length === 0) {
         points.visible = false;
         return;
       }
@@ -394,9 +558,9 @@ export function createFireworks() {
         stillAlive++;
         meta[i * 4] = age;
 
-        const d = Math.pow(drag[i], dragStep);
+        const d = Math.exp(logDrag[i] * dragStep);
         const kind = meta[i * 4 + 3];
-        const gravScale = kind === 1 ? 0.58 : 0.78;
+        const gravScale = kind === 1 ? 0.56 : 0.78;
         velocities[i * 3] *= d;
         velocities[i * 3 + 1] = velocities[i * 3 + 1] * d + GRAVITY * gravScale * dt;
         velocities[i * 3 + 2] *= d;
@@ -408,17 +572,12 @@ export function createFireworks() {
         positions[i * 3 + 1] = py;
         positions[i * 3 + 2] = pz;
 
-        // Willow trails shed silky lingering secondary ember tails as they fall
-        if (kind === 1 && age < life * 0.72 && Math.random() < dt * 9.5) {
+        if (kind === 1 && age < life * 0.70 && Math.random() < dt * 8.5) {
           tmpColor.setRGB(colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]);
           spawnParticle(
             px, py, pz,
             velocities[i * 3] * 0.14, velocities[i * 3 + 1] * 0.14, velocities[i * 3 + 2] * 0.14,
-            tmpColor,
-            0.34 + Math.random() * 0.22,
-            0.13,
-            0,
-            0.90,
+            tmpColor, 0.32 + Math.random() * 0.2, 0.125, 0, 0.90,
           );
         }
       }
@@ -427,7 +586,7 @@ export function createFireworks() {
       posAttr.needsUpdate = true;
       colAttr.needsUpdate = true;
       metaAttr.needsUpdate = true;
-      points.visible = activeCount > 0 || shells.length > 0;
+      points.visible = activeCount > 0 || shells.length > 0 || subShells.length > 0;
     },
   };
 }

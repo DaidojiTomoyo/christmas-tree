@@ -8,9 +8,17 @@ export const STAR_HEIGHT = 5.74;
 
 const PALETTE_LIGHT_COLORS: Record<LightPalette, THREE.Color> = {
   warm: new THREE.Color(1.0, 0.54, 0.18),
+  rose: new THREE.Color(1.0, 0.44, 0.68),
   frost: new THREE.Color(0.56, 0.84, 1.0),
   festive: new THREE.Color(1.0, 0.58, 0.28),
 };
+
+const ROSE_BULBS = [
+  new THREE.Color(1.0, 0.22, 0.52), // deep rose pink
+  new THREE.Color(1.0, 0.66, 0.36), // champagne rose-gold
+  new THREE.Color(0.98, 0.42, 0.72), // sakura blush
+  new THREE.Color(0.82, 0.34, 0.96), // soft orchid violet
+];
 
 const FESTIVE_BULBS = [
   new THREE.Color(1.0, 0.05, 0.14), // deep vintage ruby
@@ -581,7 +589,7 @@ function makeHalos(
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { progress: { value: 0 }, elapsed: { value: 0 }, coreWhite: { value: 0.62 }, haloGain: { value: 1.0 }, pattern: { value: 0 } },
+    uniforms: { progress: { value: 0 }, elapsed: { value: 0 }, coreWhite: { value: 0.62 }, haloGain: { value: 1.0 }, pattern: { value: 0 }, audioPulse: { value: 0 } },
     vertexShader: `
       attribute vec3 center;
       attribute vec3 haloTint;
@@ -592,6 +600,7 @@ function makeHalos(
       uniform float elapsed;
       uniform float haloGain;
       uniform float pattern;
+      uniform float audioPulse;
       varying vec2 local;
       varying vec3 vTint;
       varying float power;
@@ -631,8 +640,9 @@ function makeHalos(
           patternScale = 0.90 + 0.34 * beat;
         }
 
-        power = on * twinkle + flash * (haloKind > 1.5 ? 0.85 : 0.38);
-        float scale = diameter * (haloKind > 1.5 ? 1.0 : haloGain) * patternScale * (1.0 + flash * (haloKind > 1.5 ? 0.48 : 0.28));
+        float audioBoost = audioPulse * (haloKind > 1.5 ? 0.45 : (0.28 + 0.22 * fract(phase * 1.9)));
+        power = on * (twinkle + audioBoost) + flash * (haloKind > 1.5 ? 0.85 : 0.38);
+        float scale = diameter * (haloKind > 1.5 ? 1.0 : haloGain) * patternScale * (1.0 + audioBoost * 0.42) * (1.0 + flash * (haloKind > 1.5 ? 0.48 : 0.28));
         vec4 eye = modelViewMatrix * vec4(center, 1.0);
         eye.xy += position.xy * scale;
         gl_Position = projectionMatrix * eye;
@@ -831,7 +841,7 @@ export function createDecorations(tips: THREE.Vector3[], fir: THREE.Group) {
 
   const cable = makeCable(tips);
   const cord = new THREE.Mesh(
-    new THREE.TubeGeometry(cable, 480, 0.0046, 5, false),
+    new THREE.TubeGeometry(cable, 260, 0.0046, 5, false),
     new THREE.MeshStandardMaterial({ color: 0x262e23, roughness: 0.72 }),
   );
   group.add(cord);
@@ -914,14 +924,16 @@ export function createDecorations(tips: THREE.Vector3[], fir: THREE.Group) {
 
   function applyPalette(next: LightPalette) {
     palette = next;
-    const bulbBoost = palette === "festive" ? 1.55 : palette === "frost" ? 1.95 : 2.35;
-    halos.material.uniforms.coreWhite.value = palette === "festive" ? 0.16 : palette === "frost" ? 0.34 : 0.54;
-    halos.material.uniforms.haloGain.value = palette === "festive" ? 1.32 : palette === "frost" ? 1.14 : 1.02;
+    const bulbBoost = palette === "festive" ? 1.55 : palette === "rose" ? 1.74 : palette === "frost" ? 1.95 : 2.35;
+    halos.material.uniforms.coreWhite.value = palette === "festive" ? 0.16 : palette === "rose" ? 0.24 : palette === "frost" ? 0.34 : 0.54;
+    halos.material.uniforms.haloGain.value = palette === "festive" ? 1.32 : palette === "rose" ? 1.24 : palette === "frost" ? 1.14 : 1.02;
 
     for (let i = 0; i < count; i++) {
       let c: THREE.Color;
       if (palette === "warm") {
         c = paint.copy(warmColorA).lerp(warmColorB, (i % 5) * 0.14);
+      } else if (palette === "rose") {
+        c = paint.copy(ROSE_BULBS[i % ROSE_BULBS.length]);
       } else if (palette === "frost") {
         c = paint.copy(frostColorA).lerp(frostColorB, (i % 4) * 0.25);
       } else {
@@ -940,6 +952,13 @@ export function createDecorations(tips: THREE.Vector3[], fir: THREE.Group) {
       starEmissive.setRGB(0.45, 0.82, 1.0);
       lampTint.value.setRGB(0.28, 0.92, 1.72);
       dust.material.uniforms.dustColor.value.setRGB(0.58, 0.88, 1.0);
+    } else if (palette === "rose") {
+      haloTints[count * 3] = 1.0;
+      haloTints[count * 3 + 1] = 0.52;
+      haloTints[count * 3 + 2] = 0.74;
+      starEmissive.setRGB(1.0, 0.56, 0.74);
+      lampTint.value.setRGB(1.66, 0.44, 0.76);
+      dust.material.uniforms.dustColor.value.setRGB(1.0, 0.66, 0.82);
     } else if (palette === "festive") {
       haloTints[count * 3] = 1.0;
       haloTints[count * 3 + 1] = 0.64;
@@ -975,12 +994,13 @@ export function createDecorations(tips: THREE.Vector3[], fir: THREE.Group) {
     getLightColor() {
       return PALETTE_LIGHT_COLORS[palette];
     },
-    update(progress: number, elapsed: number) {
+    update(progress: number, elapsed: number, audioPulse = 0) {
       halos.material.uniforms.elapsed.value = elapsed;
+      halos.material.uniforms.audioPulse.value = audioPulse;
       dust.material.uniforms.elapsed.value = elapsed;
       dust.visible = progress > 0.001;
       if (progress > 0) {
-        const starBreath = 0.94 + 0.06 * Math.sin(elapsed * 2.1);
+        const starBreath = 0.94 + 0.06 * Math.sin(elapsed * 2.1) + audioPulse * 0.36;
         star.material.emissiveIntensity = (0.16 + 0.74 * THREE.MathUtils.smoothstep(progress, 0, 0.095)) * starBreath;
       } else {
         star.material.emissiveIntensity = 0.16;

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   DEFAULT_MAGIC,
   DEFAULT_SNOW,
   type Background,
+  type FireworkPreset,
   type LightPalette,
   type LightPattern,
   type MagicSettings,
@@ -11,7 +12,7 @@ import {
   type TreeForm,
 } from "./scene/settings";
 
-const places = [
+export const places = [
   {
     label: "生活空间",
     choices: [
@@ -30,9 +31,19 @@ const places = [
   },
 ] as const;
 
+export function getPlaceLabel(background: Background): string {
+  for (const group of places) {
+    for (const choice of group.choices) {
+      if (choice.value === background) return choice.label;
+    }
+  }
+  return "冬日街区";
+}
+
 const forms: ReadonlyArray<{ value: TreeForm; label: string; name: string; note: string }> = [
   { value: "fir", label: "实景树", name: "实景树", note: "冷杉与丝绒礼盒" },
   { value: "particles", label: "星尘", name: "星尘粒子树", note: "金翠微光汇聚" },
+  { value: "galaxy", label: "星云", name: "星云幻境树", note: "粉金星河与星环" },
   { value: "aurora", label: "流光", name: "流光粒子树", note: "极光丝带缠绕" },
   { value: "frost", label: "冰晶", name: "冰晶树", note: "六棱折射冰雕" },
   { value: "lantern", label: "萤火", name: "萤火树", note: "暖琥珀拖尾" },
@@ -40,6 +51,7 @@ const forms: ReadonlyArray<{ value: TreeForm; label: string; name: string; note:
 
 const palettes: ReadonlyArray<{ value: LightPalette; label: string }> = [
   { value: "warm", label: "暖金" },
+  { value: "rose", label: "粉金" },
   { value: "frost", label: "星河" },
   { value: "festive", label: "彩灯" },
 ];
@@ -49,6 +61,20 @@ const patterns: ReadonlyArray<{ value: LightPattern; label: string }> = [
   { value: "cascade", label: "流光" },
   { value: "sparkle", label: "星闪" },
   { value: "pulse", label: "脉冲" },
+];
+
+const fireworkPresets: ReadonlyArray<{ value: FireworkPreset; label: string }> = [
+  { value: "auto", label: "百变连放" },
+  { value: "kamuro", label: "鎏金冠瀑" },
+  { value: "crossette", label: "二次星爆" },
+  { value: "saturn", label: "双层土星" },
+  { value: "heart", label: "玫瑰爱心" },
+  { value: "star", label: "五角星芒" },
+  { value: "spiral", label: "旋风银河" },
+  { value: "palm", label: "银冠棕榈" },
+  { value: "butterfly", label: "流光蝶翼" },
+  { value: "peony", label: "三色牡丹" },
+  { value: "willow", label: "垂柳流星" },
 ];
 
 const shapes: ReadonlyArray<{ value: SnowShape; label: string }> = [
@@ -68,12 +94,18 @@ type Props = {
   background: Background;
   palette: LightPalette;
   pattern: LightPattern;
+  magic: MagicSettings;
+  gestureActive: boolean;
+  userPhotoCount: number;
   switchingBackground: boolean;
   onForm: (value: TreeForm) => void;
   onBackground: (value: Background) => void;
   onPalette: (value: LightPalette) => void;
   onPattern: (value: LightPattern) => void;
   onMagic: (value: MagicSettings) => void;
+  onToggleGesture: () => void;
+  onUploadPhotos: (files: FileList) => void;
+  onResetPhotos: () => void;
   onLaunchFirework: () => void;
   onSnow: (value: SnowSettings) => void;
   onClearSnow: () => void;
@@ -163,25 +195,31 @@ function Picker({ id, name, summary, heading, leading, activeDot, busy, children
   );
 }
 
-export default function SceneOptions({
+const SceneOptions = memo(function SceneOptions({
   form,
   background,
   palette,
   pattern,
+  magic,
+  gestureActive,
+  userPhotoCount,
   switchingBackground,
   onForm,
   onBackground,
   onPalette,
   onPattern,
   onMagic,
+  onToggleGesture,
+  onUploadPhotos,
+  onResetPhotos,
   onLaunchFirework,
   onSnow,
   onClearSnow,
 }: Props) {
   const [snow, setSnow] = useState<SnowSettings>(DEFAULT_SNOW);
-  const [magic, setMagic] = useState<MagicSettings>(DEFAULT_MAGIC);
   const [cleared, setCleared] = useState(false);
   const clearTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => () => clearTimeout(clearTimer.current), []);
 
   function updateSnow(value: SnowSettings) {
@@ -189,15 +227,11 @@ export default function SceneOptions({
     onSnow(value);
   }
 
-  function updateMagic(value: MagicSettings) {
-    setMagic(value);
-    onMagic(value);
-  }
-
-  const currentPlace = places.flatMap(group => [...group.choices]).find(choice => choice.value === background)!.label;
+  const currentPlace = getPlaceLabel(background);
   const currentForm = forms.find(option => option.value === form)!.label;
   const currentShape = shapes.find(shape => shape.value === snow.shape)!.label;
-  const magicActive = magic.fireworksShow || magic.meteorShower;
+  const magicActive =
+    magic.fireworksShow || magic.meteorShower || magic.cinemaTour || magic.photoWall || magic.dispersed || gestureActive;
 
   return (
     <div className="edit-controls" role="group" aria-label="场景编辑">
@@ -387,9 +421,9 @@ export default function SceneOptions({
 
       <Picker
         id="magic-menu"
-        name="奇观特效"
+        name="奇观与互动"
         summary="奇观"
-        heading="冬夜奇观特效"
+        heading="冬夜奇观与互动"
         activeDot={magicActive}
         leading={(
           <svg className="flake-svg" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -397,13 +431,80 @@ export default function SceneOptions({
           </svg>
         )}
       >
+        {/* Featured viral interactive modes */}
         <div className="magic-toggles">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={magic.photoWall}
+            className="toggle-row"
+            onClick={() => onMagic({ ...magic, photoWall: !magic.photoWall })}
+          >
+            <span className="toggle-copy">
+              <strong>3D 记忆照片墙</strong>
+              <small>拍立得画框环绕树冠，点击卡片放大浏览</small>
+            </span>
+            <span className="switch-track" aria-hidden="true"><i /></span>
+          </button>
+
+          <div className="photo-wall-actions">
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={e => {
+                if (e.currentTarget.files?.length) {
+                  onUploadPhotos(e.currentTarget.files);
+                  e.currentTarget.value = "";
+                }
+              }}
+            />
+            <button type="button" className="mini-action-btn" onClick={() => photoInputRef.current?.click()}>
+              + 上传本地照片 {userPhotoCount > 0 ? `(已挂 ${userPhotoCount} 张)` : ""}
+            </button>
+            {userPhotoCount > 0 && (
+              <button type="button" className="mini-action-ghost" onClick={onResetPhotos}>
+                恢复内置画作
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={magic.dispersed}
+            className="toggle-row"
+            onClick={() => onMagic({ ...magic, dispersed: !magic.dispersed })}
+          >
+            <span className="toggle-copy">
+              <strong>星海炸散展开 (D)</strong>
+              <small>圣诞树化作漫天星河，照片墙全景展开</small>
+            </span>
+            <span className="switch-track" aria-hidden="true"><i /></span>
+          </button>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={gestureActive}
+            className="toggle-row"
+            onClick={onToggleGesture}
+          >
+            <span className="toggle-copy">
+              <strong>隔空手势互动（摄像头）</strong>
+              <small>张手散开、握拳聚树、比耶放烟花、挥手旋转</small>
+            </span>
+            <span className="switch-track" aria-hidden="true"><i /></span>
+          </button>
+
           <button
             type="button"
             role="switch"
             aria-checked={magic.ribbon}
             className="toggle-row"
-            onClick={() => updateMagic({ ...magic, ribbon: !magic.ribbon })}
+            onClick={() => onMagic({ ...magic, ribbon: !magic.ribbon })}
           >
             <span className="toggle-copy">
               <strong>星河螺旋丝带</strong>
@@ -415,13 +516,27 @@ export default function SceneOptions({
           <button
             type="button"
             role="switch"
+            aria-checked={magic.astrolabe}
+            className="toggle-row"
+            onClick={() => onMagic({ ...magic, astrolabe: !magic.astrolabe })}
+          >
+            <span className="toggle-copy">
+              <strong>穹顶星轨光环</strong>
+              <small>双层倾斜全息星轨与星芒珠环绕树冠</small>
+            </span>
+            <span className="switch-track" aria-hidden="true"><i /></span>
+          </button>
+
+          <button
+            type="button"
+            role="switch"
             aria-checked={magic.fireworksShow}
             className="toggle-row"
-            onClick={() => updateMagic({ ...magic, fireworksShow: !magic.fireworksShow })}
+            onClick={() => onMagic({ ...magic, fireworksShow: !magic.fireworksShow })}
           >
             <span className="toggle-copy">
               <strong>连续烟花秀</strong>
-              <small>高空持续绽放金色垂柳与星环烟花</small>
+              <small>10 款高阶礼花高空连绽</small>
             </span>
             <span className="switch-track" aria-hidden="true"><i /></span>
           </button>
@@ -431,7 +546,7 @@ export default function SceneOptions({
             role="switch"
             aria-checked={magic.meteorShower}
             className="toggle-row"
-            onClick={() => updateMagic({ ...magic, meteorShower: !magic.meteorShower })}
+            onClick={() => onMagic({ ...magic, meteorShower: !magic.meteorShower })}
           >
             <span className="toggle-copy">
               <strong>极夜流星雨</strong>
@@ -439,7 +554,55 @@ export default function SceneOptions({
             </span>
             <span className="switch-track" aria-hidden="true"><i /></span>
           </button>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={magic.audioReactive}
+            className="toggle-row"
+            onClick={() => onMagic({ ...magic, audioReactive: !magic.audioReactive })}
+          >
+            <span className="toggle-copy">
+              <strong>声光随乐律动</strong>
+              <small>树灯与地面频谱光轮随音乐节拍呼吸</small>
+            </span>
+            <span className="switch-track" aria-hidden="true"><i /></span>
+          </button>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={magic.cinemaTour}
+            className="toggle-row"
+            onClick={() => onMagic({ ...magic, cinemaTour: !magic.cinemaTour })}
+          >
+            <span className="toggle-copy">
+              <strong>电影运镜巡礼</strong>
+              <small>缓慢推拉起伏，电影感环绕观赏</small>
+            </span>
+            <span className="switch-track" aria-hidden="true"><i /></span>
+          </button>
         </div>
+
+        {/* 10-Style Firework Preset Picker */}
+        <fieldset className="firework-preset-field">
+          <legend>烟花造型（10 款特效）</legend>
+          <div className="fw-chip-grid">
+            {fireworkPresets.map(item => (
+              <button
+                type="button"
+                key={item.value}
+                className={`fw-chip${magic.fireworkPreset === item.value ? " is-active" : ""}`}
+                onClick={() => {
+                  onMagic({ ...magic, fireworkPreset: item.value });
+                  onLaunchFirework();
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
 
         <div className="sliders magic-sliders">
           <div className="slider-row">
@@ -453,7 +616,7 @@ export default function SceneOptions({
               value={magic.aura}
               style={{ "--level": `${magic.aura * 100}%` } as CSSProperties}
               aria-valuetext={`${Math.round(magic.aura * 100)}%`}
-              onChange={event => updateMagic({ ...magic, aura: event.currentTarget.valueAsNumber })}
+              onChange={event => onMagic({ ...magic, aura: event.currentTarget.valueAsNumber })}
             />
             <output htmlFor="magic-aura" aria-hidden="true">{Math.round(magic.aura * 100)}%</output>
           </div>
@@ -467,11 +630,13 @@ export default function SceneOptions({
             </svg>
             <span>立即绽放礼花</span>
           </button>
-          <button type="button" className="magic-reset" onClick={() => updateMagic(DEFAULT_MAGIC)}>
+          <button type="button" className="magic-reset" onClick={() => onMagic(DEFAULT_MAGIC)}>
             恢复默认
           </button>
         </div>
       </Picker>
     </div>
   );
-}
+});
+
+export default SceneOptions;

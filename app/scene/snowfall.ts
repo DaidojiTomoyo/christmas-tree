@@ -193,6 +193,8 @@ export function createSnowfall(random: () => number, terrainHeight: (x: number, 
   };
 
   let count = 0, speed = 1, time = 0, site = 0;
+  let dirtyTexture = false;
+  let uploadAccum = 0;
   function setSnow(snow: SnowSettings) {
     const n = Math.round(COUNT * THREE.MathUtils.clamp(snow.density, 0, 100) / 100);
     // Schedule newly enabled flakes at their next actual ground crossing.
@@ -277,7 +279,16 @@ export function createSnowfall(random: () => number, terrainHeight: (x: number, 
       }
       if (changed) {
         mean.value = pack.precipitation;
-        texture.needsUpdate = true;
+        dirtyTexture = true;
+      }
+      // Batch 96x96 snowpack GPU texture uploads to <= 10Hz instead of 60Hz (visually identical, 83% fewer uploads).
+      if (dirtyTexture) {
+        uploadAccum += dt;
+        if (uploadAccum >= 0.1) {
+          uploadAccum = 0;
+          dirtyTexture = false;
+          texture.needsUpdate = true;
+        }
       }
     },
   };

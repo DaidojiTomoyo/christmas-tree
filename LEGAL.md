@@ -10,8 +10,8 @@
 ## 一、开源许可与版权说明
 
 1. **开源协议（MIT License）**：本项目源代码基于 [MIT License](./LICENSE) 开源发布。您可以在遵守 MIT 协议的前提下**自由使用、复制、修改、合并、发布、分发、再许可或用于商业用途**，唯一前提是在所有副本或重要衍生部分中保留原始版权声明与本许可（含免责）文本。
-2. **原创程序化内容**：本项目中的三维圣诞树、建筑、雪景、粒子特效、烟花与 GLSL 着色器均为代码程序化实时生成，不附带外部受版权限制的第三方 3D 模型或贴图素材。
-3. **第三方依赖**：本项目依赖 Next.js、React、Three.js、Tailwind CSS 等第三方开源软件包，其知识产权归各自权利人所有，并分别适用其对应的开源许可证。
+2. **原创程序化内容**：本项目中的三维圣诞树、建筑、雪景、粒子特效、烟花、许愿星灯、GLSL 着色器以及 Web Audio 音乐与音效均为代码程序化实时生成（所编配的传统圣诞旋律均属公有领域），不附带外部受版权限制的第三方 3D 模型、贴图或音频素材。
+3. **第三方依赖**：本项目依赖 Next.js、React、Three.js、Tailwind CSS、MediaPipe Tasks Vision 等第三方开源软件包与预训练手掌模型，其知识产权归各自权利人所有，并分别适用其对应的开源许可证。
 
 ---
 
@@ -40,7 +40,7 @@
 
 ## 五、隐私与访问统计说明
 
-1. 本项目为纯前端静态站点，不设用户注册、登录、后端数据库或表单收集功能，不主动收集或存储用户的个人身份信息（PII）。
+1. 本项目为纯前端静态站点，不设用户注册、登录、后端数据库或表单收集功能，不主动收集或存储用户的个人身份信息（PII）；页面中的许愿文本、明信片合成、本地上传的照片与音频文件以及可选的摄像头隔空手势识别均**完全在您的浏览器本地内存中处理，绝不上传至任何服务器**。
 2. 在线演示站点托管于 **Cloudflare** 并启用 **Cloudflare Web Analytics**，仅以**无 Cookie、不进行跨站用户追踪**的方式统计基础页面浏览量与加载性能指标；相关边缘网络与统计数据处理遵循 [Cloudflare 官方隐私政策](https://www.cloudflare.com/privacypolicy/)。
 3. 若第三方自行克隆、修改并重新部署本项目，其所选托管平台及自行启用的任何统计、广告、埋点或后端服务均由部署方自行负责并承担相应的数据合规与隐私告知义务。
 
@@ -61,4 +61,4 @@ This project is licensed under the [MIT License](./LICENSE) — you are free to 
 
 **Photosensitivity Notice:** This application uses real-time WebGL rendering with twinkling lights and firework flashes. Users sensitive to flashing lights should enable OS-level **Reduced Motion** (`prefers-reduced-motion`) or discontinue viewing immediately.
 
-**Privacy & Analytics Notice:** This is a pure client-side static web application and does not collect or store personal data. The hosted demo runs on **Cloudflare** with **Cloudflare Web Analytics**, providing privacy-first, cookie-less pageview and performance metrics governed by the [Cloudflare Privacy Policy](https://www.cloudflare.com/privacypolicy/). Anyone self-hosting or modifying this project is solely responsible for their own legal compliance and privacy disclosures.
+**Privacy & Analytics Notice:** This is a pure client-side static web application and does not collect or store personal data; custom wishes, postcard exports, local photo/audio files, and optional webcam hand-gesture tracking are processed strictly locally in the user's browser and never uploaded. The hosted demo runs on **Cloudflare** with **Cloudflare Web Analytics**, providing privacy-first, cookie-less pageview and performance metrics governed by the [Cloudflare Privacy Policy](https://www.cloudflare.com/privacypolicy/). Anyone self-hosting or modifying this project is solely responsible for their own legal compliance and privacy disclosures.

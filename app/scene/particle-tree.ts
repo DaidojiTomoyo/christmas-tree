@@ -66,7 +66,7 @@ export function createParticleTree(tips: THREE.Vector3[]) {
   const amber = new THREE.Color("#d99944"), champagne = new THREE.Color("#fff2b6");
   const garnet = new THREE.Color("#b82b4c"), rose = new THREE.Color("#ffa596");
   const tint = new THREE.Color();
-  // kind: 0 = foliage/trunk, 1 = garland, 2 = ornament, 3 = star, 4 = aurora veil, 5 = ground swirl eddy
+  // kind: 0 = foliage/trunk, 1 = garland, 2 = ornament, 3 = star, 4 = aurora veil, 5 = ground swirl eddy, 6 = galaxy nebula spiral
   function mote(x: number, y: number, z: number, color: THREE.Color, diameter: number, kind = 0) {
     positions.push(x, y, z);
     colors.push(color.r, color.g, color.b);
@@ -130,6 +130,38 @@ export function createParticleTree(tips: THREE.Vector3[]) {
     mote(Math.cos(angle) * r, y, Math.sin(angle) * r, mint, .021 + random() * .024, 4);
   }
 
+  // Dreamy cosmic rose-gold & violet-sapphire spiral galaxy nebula arms + orbiting stardust disc.
+  const nebulaPink = new THREE.Color("#ff6aa8");
+  const nebulaViolet = new THREE.Color("#7c4dff");
+  const nebulaGold = new THREE.Color("#ffe094");
+  const nebulaCyan = new THREE.Color("#68dcff");
+  for (let i = 0; i < 3600; i++) {
+    const isHaloRing = i >= 3050;
+    if (isHaloRing) {
+      // Tilted planetary stardust ring embracing the middle of the galaxy tree
+      const a = random() * TAU;
+      const r = 1.72 + (random() - 0.5) * 0.52;
+      const tiltX = Math.cos(a) * r;
+      const tiltZ = Math.sin(a) * r;
+      const tiltY = 2.42 + tiltX * 0.28 + (random() - 0.5) * 0.11;
+      tint.copy(nebulaGold).lerp(nebulaPink, random() * 0.65);
+      mote(tiltX, tiltY, tiltZ, tint, 0.018 + random() * 0.026, 6);
+    } else {
+      const t = Math.pow(random(), 0.94);
+      const arm = i % 3;
+      const scatter = (random() - 0.5) * 2;
+      const angle = arm * (TAU / 3) + t * TAU * 3.45 + scatter * 0.42;
+      const cone = 1.74 * Math.pow(Math.max(0.02, 1 - t * 0.96), 0.84) + 0.06;
+      const r = cone * (0.76 + 0.34 * Math.abs(scatter));
+      const y = 0.52 + t * 4.92 + scatter * 0.16;
+      const mixSeed = random();
+      if (mixSeed < 0.38) tint.copy(nebulaPink).lerp(nebulaGold, random() * 0.72);
+      else if (mixSeed < 0.72) tint.copy(nebulaViolet).lerp(nebulaPink, random() * 0.62);
+      else tint.copy(nebulaCyan).lerp(nebulaGold, random() * 0.45);
+      mote(Math.cos(angle) * r, y, Math.sin(angle) * r, tint, 0.017 + random() * 0.032, 6);
+    }
+  }
+
   for (let i = 0; i < 34; i++) {
     const t = 1 - Math.sqrt(1 - (i + .5) / 34);
     const angle = .4 + i * 2.399963;
@@ -175,13 +207,16 @@ export function createParticleTree(tips: THREE.Vector3[]) {
   const uniforms = {
     assembly: { value: 0 },
     blend: { value: 0 },
+    disperse: { value: 0 },
     light: { value: 0 },
     clock: { value: 0 },
     viewportHeight: { value: 900 },
     aurora: { value: 0 },
     frost: { value: 0 },
     fireflies: { value: 0 },
-    paletteMode: { value: 0 }, // 0 warm, 1 frost, 2 festive
+    galaxy: { value: 0 },
+    audioPulse: { value: 0 },
+    paletteMode: { value: 0 }, // 0 warm, 1 frost, 2 festive, 3 rose
   };
   const material = new THREE.ShaderMaterial({
     uniforms,
@@ -191,7 +226,7 @@ export function createParticleTree(tips: THREE.Vector3[]) {
     vertexShader: `
       attribute vec3 tint;
       attribute vec4 traits;
-      uniform float assembly, blend, light, clock, viewportHeight, aurora, frost, fireflies, paletteMode;
+      uniform float assembly, blend, disperse, light, clock, viewportHeight, aurora, frost, fireflies, galaxy, audioPulse, paletteMode;
       varying vec3 color;
       varying float alpha, bright, glint;
       const float TAU = 6.2831853;
@@ -199,9 +234,10 @@ export function createParticleTree(tips: THREE.Vector3[]) {
         float height = clamp(position.y / 5.98, 0., 1.);
         float start = .04 + .50 * height + .065 * traits.x;
         float end = start + .25 + .065 * traits.y;
-        float eddy = step(4.5, traits.w);
-        float veil = step(3.5, traits.w) - eddy;
-        float star = step(2.5, traits.w) - veil - eddy;
+        float nebula = step(5.5, traits.w);
+        float eddy = step(4.5, traits.w) - nebula;
+        float veil = step(3.5, traits.w) - eddy - nebula;
+        float star = step(2.5, traits.w) - veil - eddy - nebula;
         if (star > .5) { start = .63 + .043 * traits.x; end = .92 + .05 * traits.y; }
         if (eddy > .5) { start = .02 + .08 * traits.x; end = .28 + .12 * traits.y; }
         float fly = smoothstep(start, end, assembly);
@@ -219,6 +255,10 @@ export function createParticleTree(tips: THREE.Vector3[]) {
           float spin = clock * (.28 + .18 * traits.y);
           rest = mat2(cos(spin), -sin(spin), sin(spin), cos(spin)) * rest;
         }
+        if (nebula > .5) {
+          float gSpin = clock * (.18 + .16 * (1. - height));
+          rest = mat2(cos(gSpin), -sin(gSpin), sin(gSpin), cos(gSpin)) * rest;
+        }
         float targetAngle = atan(rest.y, rest.x);
         float angle = targetAngle + (1. - fly) * (mod(sourceAngle - targetAngle, TAU) + 2.2 + 6.5 * assembly);
         float radius = mix(sourceRadius, length(rest), fly);
@@ -232,8 +272,28 @@ export function createParticleTree(tips: THREE.Vector3[]) {
         if (eddy > .5) {
           p.y += .045 * sin(clock * 1.4 + targetAngle * 3. + traits.x * 12.) * fly;
         }
+        if (nebula > .5) {
+          p.y += (.055 + audioPulse * .06) * sin(clock * 1.9 + angle * 2. + height * 9.) * fly;
+          p.xz *= 1. + audioPulse * .038 * fly;
+        }
         float stirring = sin(blend * 3.14159) * smoothstep(.75, 1., assembly);
         p.xz += stirring * .15 * vec2(sin(traits.x * 87.), cos(traits.y * 72.));
+
+        // Viral "Open-Palm Nebula Disperse" effect: expands tree motes into a sweeping 3D orbiting starfield
+        if (disperse > .002) {
+          float dEase = smoothstep(0., 1., disperse);
+          float swirlA = clock * (.16 + .22 * traits.y) + traits.x * TAU * 2.0 + height * 4.2;
+          float shellR = 2.6 + pow(traits.y, .65) * 4.6 + sin(traits.x * 31.0) * .8;
+          vec3 nebulaPos = vec3(
+            cos(swirlA) * shellR,
+            .75 + traits.x * 5.4 + sin(clock * .8 + traits.y * 19.0) * .42,
+            sin(swirlA) * shellR
+          );
+          if (star > .5) {
+            nebulaPos = vec3(p.x, 5.95 + sin(clock * 1.6) * .12, p.z);
+          }
+          p = mix(p, nebulaPos, dEase);
+        }
 
         float crest = pow(.5 + .5 * cos(height * 18. - clock * 1.65 + sin(angle * 2. + height * 5.)), 2.2);
         float curtain = aurora * veil * fly;
@@ -243,16 +303,20 @@ export function createParticleTree(tips: THREE.Vector3[]) {
         float arrival = clamp(1. - abs(fly - .63) * 2.0, 0., 1.);
         float luminous = step(.5, traits.w);
         float ignition = smoothstep((1. - height) * .91, (1. - height) * .91 + .075, light);
-        float pulse = .86 + .14 * sin(clock * 1.85 + traits.y * 138.);
+        float pulse = .86 + .14 * sin(clock * 1.85 + traits.y * 138.) + audioPulse * .28;
 
         color = mix(tint, vec3(1., .64, .26), (1. - fly) * .80);
         color += vec3(.28, .13, .04) * arrival;
 
         // Palette nuance for stardust garlands & star topper
         float isCool = smoothstep(.5, 1., paletteMode) * (1. - smoothstep(1.2, 1.8, paletteMode));
-        float isFestive = smoothstep(1.2, 1.8, paletteMode);
-        if (isCool > .01 && (luminous > .5 || eddy > .5) && veil < .5) {
+        float isFestive = smoothstep(1.2, 1.8, paletteMode) * (1. - smoothstep(2.2, 2.8, paletteMode));
+        float isRose = smoothstep(2.2, 2.8, paletteMode);
+        if (isCool > .01 && (luminous > .5 || eddy > .5) && veil < .5 && nebula < .5) {
           color = mix(color, vec3(.62, .88, 1.0) * (.82 + .24 * traits.y), isCool * .85);
+        } else if (isRose > .01 && (luminous > .5 || eddy > .5) && veil < .5 && nebula < .5) {
+          vec3 roseHue = mix(vec3(1.0, .44, .70), vec3(1.0, .82, .56), traits.y);
+          color = mix(color, roseHue, isRose * .88);
         } else if (isFestive > .01 && traits.w > .5 && traits.w < 1.5) {
           vec3 jewel = mix(
             mix(vec3(1., .32, .38), vec3(.32, .94, .60), step(.33, traits.x)),
@@ -262,7 +326,7 @@ export function createParticleTree(tips: THREE.Vector3[]) {
           color = mix(color, jewel, isFestive * .78);
         }
 
-        color *= 1. + ignition * luminous * .62;
+        color *= 1. + ignition * luminous * .62 + audioPulse * luminous * .24;
 
         // Triple-tone polar aurora silk (deep sapphire -> vivid emerald-mint -> violet-magenta crest)
         float violetBand = smoothstep(.36, .88, sin(height * 9.5 + angle * 1.5 - clock * .85) * .5 + .5) * (.38 + .62 * height);
@@ -270,31 +334,45 @@ export function createParticleTree(tips: THREE.Vector3[]) {
         ice = mix(ice, vec3(.68, .34, 1.0), violetBand * .58 * (1. - crest * .40));
         ice = mix(ice, vec3(.82, 1.0, 1.0), crest * (.26 + .62 * luminous));
         ice *= .84 + .24 * traits.x + .28 * luminous + .46 * ignition;
-        color = mix(color, ice, aurora * (1. - star));
+        color = mix(color, ice, aurora * (1. - star) * (1. - nebula));
 
-        bright = luminous * (.42 + .65 * ignition) + arrival;
-        glint = step(.982, traits.x) * (1. - star) * (1. - eddy) * (.48 + .52 * pulse);
-        color = mix(color, mix(vec3(1., .82, .44), vec3(.82, 1., 1.), max(aurora, isCool)), glint * .90);
+        // Cosmic nebula coloration on non-nebula core motes when Galaxy mode is active
+        float galWave = .5 + .5 * sin(height * 11. - clock * 1.4 + angle * 2.);
+        vec3 galTint = mix(vec3(.44, .22, .86), vec3(1.0, .46, .74), galWave);
+        galTint = mix(galTint, vec3(1.0, .88, .58), luminous * (.42 + .38 * traits.y));
+        color = mix(color, galTint * (1.0 + .42 * ignition), galaxy * (1. - star) * (1. - nebula) * .88);
+
+        bright = luminous * (.42 + .65 * ignition) + arrival + nebula * (.55 + .52 * ignition);
+        float glintThreshold = mix(.982, .945, galaxy);
+        glint = step(glintThreshold, traits.x) * (1. - star) * (1. - eddy) * (.48 + .52 * pulse);
+        color = mix(color, mix(vec3(1., .82, .44), mix(vec3(.82, 1., 1.), vec3(1., .76, .92), max(galaxy, isRose)), max(max(aurora, isCool), max(galaxy, isRose))), glint * .90);
         color = mix(color, vec3(.70, .92, 1.0) * (.76 + .24 * traits.y + .28 * ignition), frost * star);
         color = mix(color, vec3(.72, .94, 1.0) * (.72 + .26 * ignition), isCool * star * .82);
+        color = mix(color, vec3(1.0, .72, .86) * (.82 + .28 * ignition), max(galaxy * .72, isRose * .82) * star);
 
         float trail = (1. - smoothstep(end + .012, end + .14, assembly))
                     * (1. - smoothstep(.94, 1., assembly));
-        float switchFront = smoothstep(max(0., .72 * height - .045), .72 * height + .22, blend);
+        float switchFront = smoothstep(max(0., .72 * height - .045), .72 * height + .22, max(blend, disperse));
         float presence = mix(trail, 1., switchFront);
         float groundSeed = step(.962, traits.x) * .62 * smoothstep(0., .065, assembly);
         alpha = max(groundSeed, smoothstep(start - .055, start + .095, assembly)) * presence;
         alpha *= (.62 + .34 * traits.x) * mix(pulse, 1., 1. - luminous);
         alpha *= mix(1., aurora * (.18 + .82 * crest), veil);
+        alpha *= mix(1., max(galaxy, disperse * .55) * (.48 + .52 * galWave), nebula);
         alpha *= mix(1., (.32 + .42 * ignition) * (1. - frost * .55), eddy);
-        alpha *= 1. - (frost + fireflies) * (1. - star);
+        alpha *= 1. - (frost + fireflies) * (1. - star) * (1. - disperse);
+        if (alpha < .003) {
+          gl_Position = vec4(2., 2., 2., 1.);
+          gl_PointSize = 0.;
+          return;
+        }
 
         vec4 eye = modelViewMatrix * vec4(p, 1.);
         gl_Position = projectionMatrix * eye;
         gl_PointSize = clamp(
           traits.z * viewportHeight * projectionMatrix[1][1] / max(1., -2. * eye.z)
-          * (1. + .44 * arrival + .24 * ignition * luminous),
-          1.5, 16.
+          * (1. + .44 * arrival + .24 * ignition * luminous + audioPulse * .18),
+          1.5, 17.
         ) * (1. + 3.1 * glint);
       }`,
     fragmentShader: `
@@ -331,6 +409,7 @@ export function createParticleTree(tips: THREE.Vector3[]) {
 
   let palette: LightPalette = DEFAULT_LIGHT_PALETTE;
   const warmCorona = new THREE.Color(1.0, 0.78, 0.36);
+  const roseCorona = new THREE.Color(1.0, 0.60, 0.78);
   const frostCorona = new THREE.Color(0.62, 0.90, 1.0);
   const auroraCorona = new THREE.Color(0.55, 0.98, 0.86);
 
@@ -338,34 +417,51 @@ export function createParticleTree(tips: THREE.Vector3[]) {
     group,
     setPalette(next: LightPalette) {
       palette = next;
-      uniforms.paletteMode.value = next === "frost" ? 1 : next === "festive" ? 2 : 0;
+      uniforms.paletteMode.value = next === "frost" ? 1 : next === "festive" ? 2 : next === "rose" ? 3 : 0;
     },
-    update(assembly: number, blend: number, light: number, time: number, auroraMix = 0, frostMix = 0, lanternMix = 0) {
-      group.visible = assembly > 0 && (assembly < 1 || blend > .001);
+    update(
+      assembly: number,
+      blend: number,
+      light: number,
+      time: number,
+      auroraMix = 0,
+      frostMix = 0,
+      lanternMix = 0,
+      galaxyMix = 0,
+      audioPulse = 0,
+      disperse = 0,
+    ) {
+      const effectiveBlend = Math.max(blend, disperse);
+      group.visible = assembly > 0 && (assembly < 1 || effectiveBlend > .001);
       uniforms.assembly.value = assembly;
       uniforms.blend.value = blend;
+      uniforms.disperse.value = disperse;
       uniforms.light.value = light;
       uniforms.clock.value = time;
       uniforms.aurora.value = auroraMix;
       uniforms.frost.value = frostMix;
       uniforms.fireflies.value = lanternMix;
+      uniforms.galaxy.value = galaxyMix;
+      uniforms.audioPulse.value = audioPulse;
 
-      // In the two dedicated geometries the shared cloud contributes only the topper.
-      geometry.setDrawRange(frostMix + lanternMix >= .9999 ? starStart : 0, Infinity);
+      // In the two dedicated geometries (when not dispersed) the shared cloud contributes only the topper.
+      geometry.setDrawRange(disperse < .02 && frostMix + lanternMix >= .9999 ? starStart : 0, Infinity);
 
       const isCool = palette === "frost" ? 1 : 0;
-      const isWarm = palette === "warm" ? 1 : palette === "festive" ? .7 : 0;
-      crystals.update(assembly, blend * frostMix, light, time, isWarm * .65);
-      fireflies.update(assembly, blend * lanternMix, light, time, isCool);
+      const isRose = palette === "rose" ? 1 : 0;
+      const isWarm = palette === "warm" ? 1 : palette === "festive" ? .7 : palette === "rose" ? .45 : 0;
+      crystals.update(assembly, blend * frostMix * (1 - disperse), light, time, isWarm * .65);
+      fireflies.update(assembly, blend * lanternMix * (1 - disperse), light, time, isCool);
 
       const starReady = THREE.MathUtils.smoothstep(assembly, .74, .98);
-      const coronaStrength = blend * starReady * (.24 + .76 * THREE.MathUtils.smoothstep(light, 0, .14));
+      const coronaStrength = effectiveBlend * starReady * (.24 + .76 * THREE.MathUtils.smoothstep(light, 0, .14)) * (1 + audioPulse * .32);
       corona.mesh.visible = coronaStrength > .004;
       corona.uniforms.opacity.value = coronaStrength;
       corona.uniforms.clock.value = time;
       corona.uniforms.color.value
         .copy(warmCorona)
         .lerp(auroraCorona, auroraMix * .55)
+        .lerp(roseCorona, Math.max(galaxyMix * .78, isRose * .82))
         .lerp(frostCorona, Math.max(frostMix, isCool * .88));
     },
   };

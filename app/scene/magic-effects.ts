@@ -47,6 +47,7 @@ function createSpiralSilkRibbon() {
   const uniforms = {
     uTime: { value: 0 },
     uStrength: { value: 0 },
+    uAudio: { value: 0 },
     uColorA: { value: new THREE.Color(1.0, 0.76, 0.32) },
     uColorB: { value: new THREE.Color(0.62, 0.92, 1.0) },
   };
@@ -58,18 +59,18 @@ function createSpiralSilkRibbon() {
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
     vertexShader: `
-      uniform float uTime;
+      uniform float uTime, uAudio;
       varying vec2 vUv;
       void main() {
         vUv = uv;
         vec3 p = position;
-        float wave = sin(uv.x * 16.0 - uTime * 2.1) * 0.055 * sin(uv.x * 3.14159);
+        float wave = sin(uv.x * 16.0 - uTime * 2.1) * (0.055 + uAudio * 0.045) * sin(uv.x * 3.14159);
         p.y += wave;
-        p.xz *= 1.0 + 0.035 * cos(uv.x * 12.0 - uTime * 1.6);
+        p.xz *= 1.0 + (0.035 + uAudio * 0.035) * cos(uv.x * 12.0 - uTime * 1.6);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
       }`,
     fragmentShader: `
-      uniform float uTime, uStrength;
+      uniform float uTime, uStrength, uAudio;
       uniform vec3 uColorA, uColorB;
       varying vec2 vUv;
       void main() {
@@ -80,11 +81,11 @@ function createSpiralSilkRibbon() {
         // Flowing silk pulses climbing continuously from ground to topper star
         float flow1 = pow(0.5 + 0.5 * sin(vUv.x * 22.0 - uTime * 2.8), 2.2);
         float flow2 = pow(0.5 + 0.5 * sin(vUv.x * 9.0 - uTime * 1.4 + 1.7), 3.0);
-        float shimmer = 0.22 + 0.58 * flow1 + 0.45 * flow2;
+        float shimmer = 0.22 + 0.58 * flow1 + 0.45 * flow2 + uAudio * 0.42;
         float endFade = smoothstep(0.0, 0.12, vUv.x) * (1.0 - smoothstep(0.86, 1.0, vUv.x));
         // Sparkling stardust beads embedded along the silk
         float grain = fract(sin(floor(vUv.x * 180.0 - uTime * 14.0) * 91.7) * 437.5);
-        float glint = step(0.92, grain) * coreLine * 1.4;
+        float glint = step(0.92, grain) * coreLine * (1.4 + uAudio * 0.9);
         vec3 col = mix(uColorA, uColorB, 0.35 + 0.45 * sin(vUv.x * 8.0 - uTime * 1.1));
         col += vec3(1.0, 0.96, 0.88) * (coreLine * 0.45 + glint);
         float alpha = (0.34 * ribbon + 0.45 * coreLine) * shimmer * endFade * uStrength;
@@ -98,6 +99,152 @@ function createSpiralSilkRibbon() {
   mesh.renderOrder = 4;
   mesh.frustumCulled = false;
   return { mesh, uniforms };
+}
+
+// Twin tilted celestial astrolabe orbit rings with orbiting diamond star beads.
+function createCelestialAstrolabe() {
+  const group = new THREE.Group();
+  group.name = "Celestial astrolabe rings";
+
+  const uniforms = {
+    uTime: { value: 0 },
+    uStrength: { value: 0 },
+    uAudio: { value: 0 },
+    uColorA: { value: new THREE.Color(1.0, 0.80, 0.42) },
+    uColorB: { value: new THREE.Color(0.68, 0.94, 1.0) },
+    viewportHeight: { value: 900 },
+  };
+
+  function makeRingBand(radius: number, halfWidth: number, colorBlend: number) {
+    const segs = 128;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const a = u * TAU;
+      const c = Math.cos(a), s = Math.sin(a);
+      pos.push(c * (radius - halfWidth), 0, s * (radius - halfWidth));
+      uv.push(u, 0);
+      pos.push(c * (radius + halfWidth), 0, s * (radius + halfWidth));
+      uv.push(u, 1);
+      if (i < segs) {
+        const b = i * 2;
+        idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        ...uniforms,
+        uBlend: { value: colorBlend },
+      },
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `
+        uniform float uTime, uStrength, uAudio, uBlend;
+        uniform vec3 uColorA, uColorB;
+        varying vec2 vUv;
+        void main() {
+          if (uStrength < 0.004) discard;
+          float across = abs(vUv.y - 0.5) * 2.0;
+          float core = exp(-across * across * 42.0);
+          float soft = exp(-across * across * 6.5);
+          // Astrolabe celestial tick marks & travelling orbital highlight arcs
+          float ticks = pow(0.5 + 0.5 * cos(vUv.x * 6.2831853 * 36.0), 10.0) * smoothstep(0.25, 0.72, across);
+          float arc = pow(0.5 + 0.5 * sin(vUv.x * 6.2831853 * 3.0 - uTime * 0.9), 2.2);
+          float shimmer = 0.24 + 0.62 * arc + 0.35 * ticks + uAudio * 0.45;
+          vec3 col = mix(uColorA, uColorB, uBlend * 0.68 + 0.25 * arc);
+          col += vec3(1.0, 0.97, 0.90) * (core * 0.55 + ticks * 0.35);
+          float alpha = (0.48 * core + 0.16 * soft + 0.22 * ticks) * shimmer * uStrength;
+          gl_FragColor = vec4(col, alpha);
+          #include <colorspace_fragment>
+        }`,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = 3;
+    return mesh;
+  }
+
+  function makeOrbitBeads(radius: number, count: number) {
+    const pos: number[] = [];
+    const phase: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * TAU;
+      pos.push(Math.cos(a) * radius, 0, Math.sin(a) * radius);
+      phase.push(i * 1.73, i % 3 === 0 ? 1.45 : 0.95);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("meta", new THREE.Float32BufferAttribute(phase, 2));
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec2 meta;
+        uniform float uTime, uStrength, uAudio, viewportHeight;
+        varying float vAlpha;
+        void main() {
+          float tw = 0.58 + 0.42 * sin(uTime * 3.2 + meta.x) + uAudio * 0.45;
+          vAlpha = uStrength * tw;
+          vec4 eye = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * eye;
+          gl_PointSize = clamp((0.125 * meta.y) * (1.0 + uAudio * 0.35) * viewportHeight * projectionMatrix[1][1] / max(1.0, -2.0 * eye.z), 2.0, 26.0);
+        }`,
+      fragmentShader: `
+        uniform vec3 uColorA, uColorB;
+        varying float vAlpha;
+        void main() {
+          if (vAlpha < 0.004) discard;
+          vec2 q = (gl_PointCoord - 0.5) * 2.0;
+          float r = length(q);
+          if (r >= 1.0) discard;
+          vec2 a = abs(q);
+          float crossRay = (exp(-a.x * 16.0) * exp(-a.y * 3.0) + exp(-a.y * 16.0) * exp(-a.x * 3.0)) * (1.0 - r);
+          float core = exp(-r * r * 18.0);
+          vec3 col = mix(uColorA, vec3(1.0, 0.98, 0.92), clamp(core * 0.72, 0.0, 1.0));
+          gl_FragColor = vec4(col, vAlpha * (0.85 * core + 0.75 * crossRay));
+          #include <colorspace_fragment>
+        }`,
+    });
+    const pts = new THREE.Points(geo, mat);
+    pts.renderOrder = 5;
+    const vp = new THREE.Vector2();
+    pts.onBeforeRender = renderer => {
+      uniforms.viewportHeight.value = renderer.getDrawingBufferSize(vp).y;
+    };
+    return pts;
+  }
+
+  const ringOuter = new THREE.Group();
+  ringOuter.position.y = 2.48;
+  ringOuter.rotation.set(0.32, 0, -0.22);
+  ringOuter.add(makeRingBand(2.38, 0.075, 0.15), makeOrbitBeads(2.38, 12));
+
+  const ringInner = new THREE.Group();
+  ringInner.position.y = 3.55;
+  ringInner.rotation.set(-0.26, 0, 0.28);
+  ringInner.add(makeRingBand(1.66, 0.058, 0.85), makeOrbitBeads(1.66, 9));
+
+  group.add(ringOuter, ringInner);
+  return { group, ringOuter, ringInner, uniforms };
 }
 
 // Soft radial atmospheric bloom veil behind the tree for cinema-grade air scatter.
@@ -149,15 +296,27 @@ function createVolumetricAura() {
   return { mesh, uniforms };
 }
 
-// Expanding celebratory ground starlight shockwave + subtle ambient frost-star mandala.
+// Expanding celebratory ground starlight shockwave + ambient filigree + 3D audio-reactive harmonic petals.
 function createGroundShockwave() {
   const geo = new THREE.PlaneGeometry(22, 22);
   geo.rotateX(-Math.PI / 2);
+  // 16x1 DataTexture replaces per-pixel 16-loop uniform scan with a single hardware-interpolated lookup.
+  const spectrumBytes = new Uint8Array(16);
+  const spectrumTex = new THREE.DataTexture(spectrumBytes, 16, 1, THREE.RedFormat);
+  spectrumTex.minFilter = THREE.LinearFilter;
+  spectrumTex.magFilter = THREE.LinearFilter;
+  spectrumTex.wrapS = THREE.ClampToEdgeWrapping;
+  spectrumTex.wrapT = THREE.ClampToEdgeWrapping;
+  spectrumTex.needsUpdate = true;
+
   const uniforms = {
     uWave: { value: 1 }, // 0..1 expanding pulse
     uAmbient: { value: 0 },
+    uAudioPower: { value: 0 },
+    uSpectrumTex: { value: spectrumTex },
     uTime: { value: 0 },
     uColor: { value: new THREE.Color(1.0, 0.74, 0.34) },
+    uColorB: { value: new THREE.Color(0.68, 0.94, 1.0) },
   };
   const mat = new THREE.ShaderMaterial({
     uniforms,
@@ -172,13 +331,23 @@ function createGroundShockwave() {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
     fragmentShader: `
-      uniform float uWave, uAmbient, uTime;
-      uniform vec3 uColor;
+      uniform float uWave, uAmbient, uAudioPower, uTime;
+      uniform sampler2D uSpectrumTex;
+      uniform vec3 uColor, uColorB;
       varying vec2 vPos;
+
+      float sampleBand(float u) {
+        // 4-fold symmetric mirror across the 16 FFT bands so bass & melody bloom evenly 360 degrees
+        float m = abs(fract(u * 2.0) * 2.0 - 1.0);
+        return texture2D(uSpectrumTex, vec2(clamp(m, 0.0, 1.0), 0.5)).r;
+      }
+
       void main() {
         float r = length(vPos);
         float a = atan(vPos.y, vPos.x);
         float alpha = 0.;
+        float audioHighlight = 0.;
+
         // Expanding ignition / assembly shockwave ring
         if (uWave < 0.999) {
           float front = 0.4 + uWave * 10.5;
@@ -188,16 +357,32 @@ function createGroundShockwave() {
           float fade = (1. - smoothstep(0.45, 1.0, uWave)) * smoothstep(0.0, 0.08, uWave);
           alpha += ring * rays * fade * 0.78;
         }
+
         // Delicate rotating starlight filigree around the base when illuminated
-        if (uAmbient > 0.005 && r < 3.6) {
+        if (uAmbient > 0.005 && r < 3.8) {
           float ring1 = exp(-pow((r - 1.62) * 5.2, 2.0));
           float ring2 = exp(-pow((r - 2.28) * 6.5, 2.0)) * 0.55;
           float petals = pow(0.5 + 0.5 * cos(a * 8.0 - uTime * 0.38), 2.4);
           float shimmer = 0.65 + 0.35 * sin(a * 16.0 + uTime * 0.9);
           alpha += (ring1 * (0.45 + 0.55 * petals) + ring2 * shimmer) * uAmbient * 0.24;
         }
+
+        // Real-time 3D Audio-Reactive Harmonic Light Ring (48 graceful luminous petals)
+        if (uAudioPower > 0.005 && r > 1.50 && r < 4.0) {
+          float normAngle = fract((a + 3.14159265) / 6.2831853 + uTime * 0.025);
+          float band = sampleBand(normAngle);
+          float petalWave = pow(0.5 + 0.5 * cos(normAngle * 6.2831853 * 48.0), 2.4);
+          float outerEdge = 1.84 + band * 1.24;
+          float radialSpan = smoothstep(1.62, 1.88, r) * (1.0 - smoothstep(outerEdge - 0.22, outerEdge + 0.24, r));
+          float tipGlow = exp(-pow((r - outerEdge) * 5.8, 2.0)) * (0.30 + 0.62 * band);
+          float audioAlpha = (radialSpan * (0.28 + 0.72 * petalWave) * (0.24 + 0.80 * band) + tipGlow * 0.48) * uAudioPower * 0.39;
+          alpha += audioAlpha;
+          audioHighlight = clamp(audioAlpha * 2.1, 0.0, 1.0);
+        }
+
         if (alpha < 0.003) discard;
-        vec3 col = mix(uColor, vec3(1.0, 0.96, 0.88), clamp(alpha * 0.7, 0., 1.));
+        vec3 baseCol = mix(uColor, uColorB, audioHighlight * 0.45);
+        vec3 col = mix(baseCol, vec3(1.0, 0.96, 0.88), clamp(alpha * 0.65, 0., 1.));
         gl_FragColor = vec4(col, alpha);
         #include <colorspace_fragment>
       }`,
@@ -206,7 +391,7 @@ function createGroundShockwave() {
   mesh.position.y = 0.025;
   mesh.name = "Ground starlight wave";
   mesh.renderOrder = 2;
-  return { mesh, uniforms };
+  return { mesh, uniforms, spectrumBytes, spectrumTex };
 }
 
 // Interactive 3D cursor stardust trail emitted when dragging or clicking the scene.
@@ -342,18 +527,26 @@ export function createMagicEffects() {
   group.name = "Magic tree effects";
 
   const silk = createSpiralSilkRibbon();
+  const astrolabe = createCelestialAstrolabe();
   const aura = createVolumetricAura();
   const shockwave = createGroundShockwave();
   const cursorDust = createCursorStardust();
 
-  group.add(silk.mesh, aura.mesh, shockwave.mesh, cursorDust.points);
+  group.add(silk.mesh, astrolabe.group, aura.mesh, shockwave.mesh, cursorDust.points);
 
   let waveProgress = 1;
   let ribbonBlend = 0;
+  let astrolabeBlend = 0;
   const secondaryColor = new THREE.Color(0.72, 0.94, 1.0);
+  const auroraSecondary = new THREE.Color(0.58, 0.42, 1.0);
+  const frostSecondary = new THREE.Color(0.78, 0.96, 1.0);
+  const galaxySecondary = new THREE.Color(1.0, 0.62, 0.86);
 
   return {
     group,
+    dispose() {
+      shockwave.spectrumTex.dispose();
+    },
     triggerShockwave() {
       waveProgress = 0;
     },
@@ -366,10 +559,17 @@ export function createMagicEffects() {
       assembly: number,
       lightLevel: number,
       ribbonEnabled: boolean,
+      astrolabeEnabled: boolean,
       auraStrength: number,
       primaryColor: THREE.Color,
       auroraWeight: number,
       frostWeight: number,
+      galaxyWeight: number,
+      disperseAmount: number,
+      audioEnergy: number,
+      audioBeat: number,
+      audioBars: Float32Array | null,
+      audioReactive: boolean,
       reducedMotion: boolean,
     ) {
       const targetRibbon = ribbonEnabled ? 1 : 0;
@@ -377,19 +577,47 @@ export function createMagicEffects() {
         ? targetRibbon
         : THREE.MathUtils.damp(ribbonBlend, targetRibbon, 5, dt);
 
-      secondaryColor.setRGB(1.0, 0.92, 0.62);
-      if (auroraWeight > 0.01) secondaryColor.lerp(new THREE.Color(0.58, 0.42, 1.0), auroraWeight);
-      if (frostWeight > 0.01) secondaryColor.lerp(new THREE.Color(0.78, 0.96, 1.0), frostWeight);
+      const targetAstrolabe = astrolabeEnabled ? 1 : 0;
+      astrolabeBlend = reducedMotion
+        ? targetAstrolabe
+        : THREE.MathUtils.damp(astrolabeBlend, targetAstrolabe, 5, dt);
 
+      secondaryColor.setRGB(1.0, 0.92, 0.62);
+      if (auroraWeight > 0.01) secondaryColor.lerp(auroraSecondary, auroraWeight);
+      if (frostWeight > 0.01) secondaryColor.lerp(frostSecondary, frostWeight);
+      if (galaxyWeight > 0.01) secondaryColor.lerp(galaxySecondary, galaxyWeight);
+
+      const liveAudio = audioReactive && !reducedMotion ? audioEnergy : 0;
+      const liveBeat = audioReactive && !reducedMotion ? audioBeat : 0;
       const treeReady = THREE.MathUtils.smoothstep(assembly, 0.25, 0.95);
-      const ribbonIntensity = ribbonBlend * treeReady * (0.28 + 0.72 * lightLevel);
+
+      const ribbonIntensity = ribbonBlend * treeReady * (0.28 + 0.72 * lightLevel) * (1 - disperseAmount * 0.45);
       silk.mesh.visible = ribbonIntensity > 0.005;
       silk.uniforms.uTime.value = elapsed;
       silk.uniforms.uStrength.value = ribbonIntensity;
+      silk.uniforms.uAudio.value = liveBeat;
       silk.uniforms.uColorA.value.copy(primaryColor);
       silk.uniforms.uColorB.value.copy(secondaryColor);
+      silk.mesh.scale.setScalar(1 + disperseAmount * 0.45);
 
-      const auraIntensity = auraStrength * treeReady * (0.22 + 0.85 * lightLevel);
+      const astrolabeIntensity = astrolabeBlend * treeReady * (0.26 + 0.74 * lightLevel);
+      astrolabe.group.visible = astrolabeIntensity > 0.005;
+      if (astrolabe.group.visible) {
+        astrolabe.uniforms.uTime.value = elapsed;
+        astrolabe.uniforms.uStrength.value = astrolabeIntensity;
+        astrolabe.uniforms.uAudio.value = liveBeat;
+        astrolabe.uniforms.uColorA.value.copy(primaryColor);
+        astrolabe.uniforms.uColorB.value.copy(secondaryColor);
+        const expand = 1 + disperseAmount * 0.72;
+        astrolabe.ringOuter.scale.setScalar((1 + liveBeat * 0.042) * expand);
+        astrolabe.ringInner.scale.setScalar((1 + liveAudio * 0.055) * expand);
+        if (!reducedMotion) {
+          astrolabe.ringOuter.rotation.y = elapsed * 0.22;
+          astrolabe.ringInner.rotation.y = -elapsed * 0.31;
+        }
+      }
+
+      const auraIntensity = auraStrength * treeReady * (0.22 + 0.85 * lightLevel) * (1 + liveBeat * 0.22);
       aura.mesh.visible = auraIntensity > 0.005;
       aura.uniforms.uTime.value = elapsed;
       aura.uniforms.uOpacity.value = auraIntensity;
@@ -399,11 +627,20 @@ export function createMagicEffects() {
         waveProgress = reducedMotion ? 1 : Math.min(1, waveProgress + dt / 1.55);
       }
       const groundAmbient = treeReady * lightLevel * (0.35 + 0.65 * auraStrength);
-      shockwave.mesh.visible = waveProgress < 0.999 || groundAmbient > 0.01;
+      const audioPower = audioReactive && !reducedMotion && audioBars ? Math.min(1, liveAudio * 1.45 + liveBeat * 0.35) * treeReady : 0;
+      if (audioBars && audioPower > 0.004) {
+        for (let i = 0; i < 16; i++) {
+          shockwave.spectrumBytes[i] = Math.min(255, Math.max(0, Math.round(audioBars[i] * 255)));
+        }
+        shockwave.spectrumTex.needsUpdate = true;
+      }
+      shockwave.mesh.visible = waveProgress < 0.999 || groundAmbient > 0.01 || audioPower > 0.008;
       shockwave.uniforms.uWave.value = waveProgress;
       shockwave.uniforms.uAmbient.value = groundAmbient;
+      shockwave.uniforms.uAudioPower.value = audioPower;
       shockwave.uniforms.uTime.value = elapsed;
       shockwave.uniforms.uColor.value.copy(primaryColor);
+      shockwave.uniforms.uColorB.value.copy(secondaryColor);
 
       if (!reducedMotion) {
         cursorDust.update(dt, primaryColor, secondaryColor);
