@@ -42,6 +42,7 @@ export default function Home() {
   const hudQuietRef = useRef(false);
   const lastWakeRef = useRef(0);
   const triggerFireworkRef = useRef<() => void>(() => {});
+  const triggerSantaRef = useRef<() => void>(() => {});
   const fireworkPulseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const wishToastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -220,6 +221,18 @@ export default function Home() {
     triggerFireworkRef.current = triggerFirework;
   }, [triggerFirework]);
 
+  const triggerSanta = useCallback(() => {
+    const engine = ensureMusicEngine();
+    engine.setVolume(volume);
+    engine.setSfxEnabled(sfxEnabled);
+    engine.unlock();
+    scene.current?.summonSanta();
+  }, [ensureMusicEngine, sfxEnabled, volume]);
+
+  useEffect(() => {
+    triggerSantaRef.current = triggerSanta;
+  }, [triggerSanta]);
+
   const handleForm = useCallback((value: TreeForm) => scene.current?.setForm(value), []);
   const handleBackground = useCallback((value: Background) => {
     setBackground(value);
@@ -306,6 +319,8 @@ export default function Home() {
           scene.current?.rotateByGesture(cmd.deltaAngle, cmd.screenX, cmd.screenY);
         } else if (cmd.type === "firework") {
           triggerFireworkRef.current();
+        } else if (cmd.type === "santa") {
+          triggerSantaRef.current();
         } else if (cmd.type === "disperse") {
           if (!cmd.active) setActivePhoto(null);
           setMagic(prev => {
@@ -357,6 +372,7 @@ export default function Home() {
         onFireworkCrossette: panX => engine.playCrossettePop(panX),
         onLightToggle: isLit => engine.playLightUpChime(isLit),
         onPhotoSelect: card => setActivePhoto(card),
+        onSantaFlight: (direction, duration) => engine.playSleighBells(direction, duration),
         sampleAudio: dt => engine.sample(dt),
       });
       setStatus("ready");
@@ -443,6 +459,8 @@ export default function Home() {
         scene.current?.toggleLights();
       } else if (event.key === "f" || event.key === "F") {
         triggerFirework();
+      } else if (event.key === "s" || event.key === "S") {
+        triggerSanta();
       } else if (event.key === "m" || event.key === "M") {
         toggleMusic();
       } else if (event.key === "d" || event.key === "D") {
@@ -467,7 +485,7 @@ export default function Home() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [status, immersive, studioOpen, activePhoto, navigatePhoto, triggerFirework, toggleMusic]);
+  }, [status, immersive, studioOpen, activePhoto, navigatePhoto, triggerFirework, triggerSanta, toggleMusic]);
 
   const openPostcardStudio = useCallback(() => {
     const wishMenu = document.getElementById("wish-menu") as (HTMLElement & { hidePopover?: () => void }) | null;
@@ -496,7 +514,7 @@ export default function Home() {
         aria-busy={status === "loading" || switchingBackground}
         tabIndex={status === "ready" ? 0 : -1}
         role="group"
-        aria-label="可旋转的三维圣诞树。拖动或按方向键环绕查看，点击照片放大或洒下星尘，滚轮缩放，空格点灯，M 音乐，D 星海散开，P 照片墙，F 烟花。"
+        aria-label="可旋转的三维圣诞树。拖动或按方向键环绕查看，点击照片放大或洒下星尘，滚轮缩放，空格点灯，M 音乐，D 星海散开，P 照片墙，F 烟花，S 召唤圣诞雪橇。"
         aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Space F M D P"
       />
 
@@ -544,9 +562,10 @@ export default function Home() {
               </p>
               {gestureMode === "ai" && (
                 <ul className="gesture-guide" aria-label="AI 手势列表">
-                  <li><span>🖐️ 张开五指</span><em>星海散开</em></li>
+                  <li><span>🖐️ 张开五指停住</span><em>星海散开</em></li>
                   <li><span>✊ 握紧拳头</span><em>聚拢成树</em></li>
                   <li><span>✌️ 比耶手势</span><em>绽放礼花</em></li>
+                  <li><span>👍 竖起拇指</span><em>召唤雪橇</em></li>
                   <li><span>👌 拇指食指捏合</span><em>放大照片</em></li>
                   <li><span>👋 手掌左右移</span><em>旋转撒星</em></li>
                 </ul>
@@ -670,7 +689,7 @@ export default function Home() {
                     <span className="assembling-hint">星尘汇聚中…</span>
                   ) : (
                     <>
-                      <span className="hint-desktop">拖动环视 · 空格点灯 · M 音乐 · D 星海散开 · P 照片墙 · F 烟花</span>
+                      <span className="hint-desktop">拖动环视 · 空格点灯 · M 音乐 · D 星海散开 · P 照片墙 · F 烟花 · S 雪橇</span>
                       <span className="hint-mobile">轻触洒星尘 · 左右拖动环视</span>
                     </>
                   )}
@@ -697,6 +716,7 @@ export default function Home() {
                 onUploadPhotos={handleUploadPhotos}
                 onResetPhotos={handleResetPhotos}
                 onLaunchFirework={triggerFirework}
+                onSummonSanta={triggerSanta}
                 onSnow={handleSnow}
                 onClearSnow={handleClearSnow}
               />

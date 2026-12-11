@@ -12,6 +12,7 @@ import { createFireworks } from "./fireworks";
 import { createMagicEffects } from "./magic-effects";
 import { createWishLanterns } from "./wishes";
 import { createPhotoWall, type PhotoCardInfo } from "./photo-wall";
+import { createSantaSleigh, type SantaPath } from "./santa";
 import type { AudioSample } from "./music-engine";
 import {
   DEFAULT_BACKGROUND,
@@ -44,6 +45,7 @@ type Callbacks = {
   onFireworkCrossette?: (panX: number) => void;
   onLightToggle?: (lit: boolean) => void;
   onPhotoSelect?: (card: PhotoCardInfo) => void;
+  onSantaFlight?: (direction: number, duration: number) => void;
   sampleAudio?: (dt: number) => AudioSample | null;
 };
 
@@ -146,6 +148,13 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
   });
   wishes.group.traverse(object => object.layers.set(TREE_LAYER));
   scene.add(wishes.group);
+
+  // Santa's reindeer sleigh lives on layer 0 so parlor walls mask it to the window, like fireworks.
+  const santa = createSantaSleigh();
+  scene.add(santa.group);
+  let santaDirection = 1;
+  // First automatic flight comes shortly after the tree is lit, then every minute or so.
+  let santaTimer = Infinity;
 
   const places = new Map<Background, THREE.Group>();
   let activePlace: THREE.Group | undefined;
@@ -311,6 +320,53 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
       magicEffects.emitCursorSparkle(wishOriginScratch, 18);
     }
     needsFrame = true;
+  }
+
+  function santaPath(direction: number): SantaPath {
+    let start: [number, number] = [-1.3, .46];
+    let middle: [number, number] = [0, .6];
+    let end: [number, number] = [1.3, .52];
+    let depth = -30;
+    if (background === "moon") {
+      // Cross right in front of the crescent moon drawn by the sky shader.
+      const moonX = THREE.MathUtils.lerp(.83, .77, THREE.MathUtils.smoothstep(camera.aspect, .65, 1.5)) * 2 - 1;
+      start = [-1.3, .4];
+      middle = [moonX, .63];
+      end = [1.3, .6];
+    } else if (background === "sunset") {
+      // Silhouette against the low setting sun.
+      start = [-1.3, .22];
+      middle = [-.56, .29];
+      end = [1.3, .6];
+    } else if (background === "city") {
+      // In front of the facades, high above the rooftops and clear of the tree's star.
+      start = [-1.3, .74];
+      middle = [0, .86];
+      end = [1.3, .78];
+      depth = -15;
+    } else if (background === "villas") {
+      depth = -26;
+    } else if (background === "living") {
+      // Behind the wall so the team only shows through the French window.
+      start = [-.25, .4];
+      middle = [.55, .5];
+      end = [1.35, .44];
+      depth = -22;
+    }
+    // Flying the other way simply reverses the same arc.
+    if (direction < 0) [start, end] = [end, start];
+    return { start, middle, end, depth, duration: background === "living" ? 8.5 : 12 };
+  }
+
+  function summonSanta() {
+    if (motion.matches || santa.active || stopped) return false;
+    const path = santaPath(santaDirection);
+    if (!santa.launch(camera, path)) return false;
+    callbacks.onSantaFlight?.(santaDirection, path.duration);
+    santaDirection *= -1;
+    santaTimer = 55 + Math.random() * 30;
+    needsFrame = true;
+    return true;
   }
 
   function captureFrame() {
@@ -500,6 +556,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
 
   function toggleLights() {
     lightsOn = !lightsOn;
+    santaTimer = lightsOn ? Math.min(santaTimer, 9) : Infinity;
     ignitionWaveSent = false;
     callbacks.onLightToggle?.(lightsOn);
     if (motion.matches) progress = lightsOn ? 1 : 0;
@@ -800,6 +857,14 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     // Update live fireworks, wishing lanterns & dynamic PBR tree lights
     fireworks.update(dt, elapsed, magic.fireworksShow, background === "living", motion.matches);
     wishes.update(dt, elapsed, motion.matches);
+    if (!motion.matches) {
+      // Auto flights only while the tree is fully lit and settled.
+      if (lightsOn && progress === 1 && assembly === 1 && !santa.active) {
+        santaTimer -= dt;
+        if (santaTimer <= 0) summonSanta();
+      }
+      santa.update(dt, elapsed);
+    }
     const flashEnergy = fireworks.flashEnergy;
     const shimmerBeat = motion.matches ? 1 : (0.94 + 0.06 * Math.sin(elapsed * 2.4) + audioBeat * 0.28);
     treeHeartLight.color.copy(activeBounceColor);
@@ -913,6 +978,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
     setMagic,
     launchFirework,
     launchWish,
+    summonSanta,
     captureFrame,
     rotateByGesture,
     setCameraMode,
@@ -958,6 +1024,7 @@ export function createScene(canvas: HTMLCanvasElement, callbacks: Callbacks) {
       winter.dispose();
       magicEffects.dispose();
       photoWall.dispose();
+      santa.dispose();
       reflection.dispose();
       renderer.dispose();
     },

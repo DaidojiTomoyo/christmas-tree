@@ -107,6 +107,7 @@ type Props = {
   onUploadPhotos: (files: FileList) => void;
   onResetPhotos: () => void;
   onLaunchFirework: () => void;
+  onSummonSanta: () => void;
   onSnow: (value: SnowSettings) => void;
   onClearSnow: () => void;
 };
@@ -213,6 +214,7 @@ const SceneOptions = memo(function SceneOptions({
   onUploadPhotos,
   onResetPhotos,
   onLaunchFirework,
+  onSummonSanta,
   onSnow,
   onClearSnow,
 }: Props) {
@@ -629,6 +631,14 @@ const SceneOptions = memo(function SceneOptions({
               <circle cx="9" cy="9" r="1.4" fill="currentColor" stroke="none" />
             </svg>
             <span>立即绽放礼花</span>
+          </button>
+          <button type="button" className="magic-santa" onClick={onSummonSanta} title="快捷键 S">
+            <svg className="icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M2.5 11.5h8.2c1.6 0 2.8-1 3.3-2.6l.5-1.4M2.5 11.5c0 1.4 1 2.3 2.4 2.3h8.6" />
+              <path d="M5 11.5V8.8c0-1 .8-1.8 1.8-1.8h2.4" />
+              <path d="M14.6 4.2l.9-1.4M15.8 5.4l1.5-.6" />
+            </svg>
+            <span>召唤雪橇</span>
           </button>
           <button type="button" className="magic-reset" onClick={() => onMagic(DEFAULT_MAGIC)}>
             恢复默认

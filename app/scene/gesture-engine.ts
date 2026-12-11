@@ -6,6 +6,7 @@ export type GestureCommand =
   | { type: "rotate"; deltaAngle: number; screenX: number; screenY: number }
   | { type: "disperse"; active: boolean }
   | { type: "firework" }
+  | { type: "santa" }
   | { type: "pinchPhoto" };
 
 export type GestureCallbacks = {
@@ -24,8 +25,31 @@ const HAND_CONNECTIONS: ReadonlyArray<[number, number]> = [
 
 const FINGERTIPS = new Set([4, 8, 12, 16, 20]);
 const IDLE_INTERVAL_MS = 125; // ~8fps while waiting for a hand to enter frame
-const ACTIVE_INTERVAL_MS = 64; // ~15.6fps while actively tracking a hand
+const ACTIVE_INTERVAL_MS = 50; // ~20fps while actively tracking a hand
 const MAX_DETECT_WIDTH = 256; // exceeds MediaPipe BlazePalm 192px & Landmark 224px inputs
+const LOST_GRACE_MS = 320; // ride out single dropped frames instead of resetting gestures
+const VOTE_WINDOW = 5;
+const STILL_SPEED = .5; // normalised frame widths per second
+
+type HandSign = "open" | "fist" | "victory" | "pinch" | "thumb" | "move";
+
+// Hold time (ms) before a sign fires, whether the palm must be still, and the cooldown (s) afterwards.
+const SIGN_RULES: Record<Exclude<HandSign, "move">, { hold: number; still: boolean; cooldown: number }> = {
+  open: { hold: 420, still: true, cooldown: 1.0 },
+  fist: { hold: 340, still: false, cooldown: 1.0 },
+  victory: { hold: 300, still: false, cooldown: 1.4 },
+  thumb: { hold: 450, still: true, cooldown: 3.0 },
+  pinch: { hold: 340, still: false, cooldown: 1.6 },
+};
+
+const SIGN_LABELS: Record<HandSign, [string, string]> = {
+  open: ["🖐️ 保持张开 · 星海散开", "🖐️ 星海已散开"],
+  fist: ["✊ 握紧拳头 · 聚拢成树", "✊ 已聚拢成树"],
+  victory: ["✌️ 比耶 · 绽放礼花", "✌️ 礼花已绽放"],
+  thumb: ["👍 保持拇指 · 召唤雪橇", "👍 圣诞老人出发啦"],
+  pinch: ["👌 捏合 · 聚焦记忆照片", "👌 已放大照片"],
+  move: ["👋 手掌移动 · 隔空旋转撒星", "👋 手掌移动 · 隔空旋转撒星"],
+};
 
 // Compact packed landmark helpers (Float32Array of length 42: [x0, y0, x1, y1, ...])
 function distPacked(lm: Float32Array, a: number, b: number) {
@@ -42,8 +66,8 @@ function isPlausiblePalm(lm: Float32Array): boolean {
   return true;
 }
 
-// Classify 5 ergonomic palm gestures from 21 MediaPipe hand landmarks.
-function classifyHand(lm: Float32Array): "open" | "fist" | "victory" | "pinch" | "move" {
+// Classify ergonomic palm signs from 21 MediaPipe hand landmarks.
+function classifyHand(lm: Float32Array): HandSign {
   const palmSize = Math.max(0.065, distPacked(lm, 0, 9));
 
   const extIndex = distPacked(lm, 0, 8) > distPacked(lm, 0, 6) * 1.15;
@@ -58,8 +82,15 @@ function classifyHand(lm: Float32Array): "open" | "fist" | "victory" | "pinch" |
   if (pinchDist < 0.34 && (extMiddle || extRing)) return "pinch";
 
   const count = Number(extIndex) + Number(extMiddle) + Number(extRing) + Number(extPinky);
-  if (count >= 4 && extThumb) return "open";
-  if (count === 0 && !extThumb) return "fist";
+  // Four straight fingers read as an open palm even when the thumb is tucked.
+  if (count >= 4) return "open";
+  if (count === 0) {
+    // Thumb clearly pointing up above the knuckles = thumbs-up; otherwise any closed hand is a fist.
+    const thumbUp = extThumb
+      && lm[4 * 2 + 1] < lm[3 * 2 + 1]
+      && lm[4 * 2 + 1] < lm[5 * 2 + 1] - palmSize * 0.25;
+    return thumbUp ? "thumb" : "fist";
+  }
   if (extIndex && extMiddle && !extRing && !extPinky) return "victory";
   return "move";
 }
@@ -89,12 +120,20 @@ export class WinterGestureEngine {
   private hasActiveHand = false;
 
   private prevHandX: number | null = null;
-  private lastGesture = "";
   private lastLabel = "";
-  private gestureHoldFrames = 0;
-  private fireworkCooldown = 0;
-  private pinchCooldown = 0;
-  private disperseCooldown = 0;
+  // Smoothed palm centre & speed (normalised, mirrored) for jitter-free rotation and stillness checks.
+  private smoothX: number | null = null;
+  private smoothY = 0;
+  private palmSpeed = 0;
+  private lastSampleAt = 0;
+  private lostSince: number | null = null;
+  // Majority-vote sign stabiliser with millisecond hold timers.
+  private signHistory: HandSign[] = [];
+  private stableSign: HandSign | "" = "";
+  private stableSince = 0;
+  private signFired = false;
+  private flashUntil = 0;
+  private cooldowns: Record<Exclude<HandSign, "move">, number> = { open: 0, fist: 0, victory: 0, thumb: 0, pinch: 0 };
 
   constructor(private readonly callbacks: GestureCallbacks) {}
 
@@ -223,7 +262,7 @@ export class WinterGestureEngine {
           facingMode: "user",
           width: { ideal: 320, max: 480 },
           height: { ideal: 240, max: 360 },
-          frameRate: { ideal: 15, max: 20 },
+          frameRate: { ideal: 20, max: 24 },
         },
         audio: false,
       });
@@ -296,9 +335,9 @@ export class WinterGestureEngine {
     const dt = Math.min(0.3, Math.max(0.001, (now - this.lastTick) / 1000));
     this.lastTick = now;
 
-    if (this.fireworkCooldown > 0) this.fireworkCooldown -= dt;
-    if (this.pinchCooldown > 0) this.pinchCooldown -= dt;
-    if (this.disperseCooldown > 0) this.disperseCooldown -= dt;
+    for (const key of Object.keys(this.cooldowns) as (keyof typeof this.cooldowns)[]) {
+      if (this.cooldowns[key] > 0) this.cooldowns[key] -= dt;
+    }
 
     const video = this.video;
     const nextDelay = this.hasActiveHand ? ACTIVE_INTERVAL_MS : IDLE_INTERVAL_MS;
@@ -371,26 +410,126 @@ export class WinterGestureEngine {
     this.scheduleNextTick(session, this.hasActiveHand ? ACTIVE_INTERVAL_MS : IDLE_INTERVAL_MS);
   }
 
+  private resetTracking() {
+    this.hasActiveHand = false;
+    this.prevHandX = null;
+    this.smoothX = null;
+    this.palmSpeed = 0;
+    this.lostSince = null;
+    this.signHistory = [];
+    this.stableSign = "";
+    this.signFired = false;
+  }
+
   private handleDetectionResult(hand: Float32Array | null, score: number) {
     const video = this.video;
     const canvas = this.overlayCanvas;
     const ctx = this.overlayCtx;
     if (!video || !canvas || !ctx) return;
+    const now = performance.now();
 
     if (!hand || score < 0.60 || !isPlausiblePalm(hand)) {
+      // Brief dropouts keep the current sign and smoothing alive; only a sustained loss resets.
+      if (this.lostSince === null) this.lostSince = now;
+      if (now - this.lostSince < LOST_GRACE_MS && this.hasActiveHand) return;
       if (this.overlayDirty) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         this.overlayDirty = false;
       }
-      this.hasActiveHand = false;
-      this.prevHandX = null;
-      this.lastGesture = "";
-      this.gestureHoldFrames = 0;
+      this.resetTracking();
       this.emitLabel("请将手掌伸入镜头中");
       return;
     }
 
+    this.lostSince = null;
     this.hasActiveHand = true;
+    const dt = Math.min(0.3, Math.max(0.016, (now - (this.lastSampleAt || now - 50)) / 1000));
+    this.lastSampleAt = now;
+
+    // Adaptive exponential smoothing of the palm centre: heavy when still (kills jitter),
+    // light when moving fast (keeps latency low).
+    const rawX = 1 - hand[9 * 2];
+    const rawY = hand[9 * 2 + 1];
+    if (this.smoothX === null) {
+      this.smoothX = rawX;
+      this.smoothY = rawY;
+      this.palmSpeed = 0;
+    } else {
+      const rawSpeed = Math.hypot(rawX - this.smoothX, rawY - this.smoothY) / dt;
+      this.palmSpeed = this.palmSpeed * 0.6 + rawSpeed * 0.4;
+      const alpha = Math.min(0.8, Math.max(0.28, 0.28 + this.palmSpeed * 0.55));
+      this.smoothX += (rawX - this.smoothX) * alpha;
+      this.smoothY += (rawY - this.smoothY) * alpha;
+    }
+
+    // Majority vote over the last few frames so a single misread never flips the sign.
+    const raw = classifyHand(hand);
+    this.signHistory.push(raw);
+    if (this.signHistory.length > VOTE_WINDOW) this.signHistory.shift();
+    let candidate: HandSign | "" = this.stableSign;
+    let best = 0;
+    for (const sign of this.signHistory) {
+      let votes = 0;
+      for (const other of this.signHistory) if (other === sign) votes++;
+      if (votes > best) {
+        best = votes;
+        if (votes >= 3) candidate = sign;
+      }
+    }
+    if (candidate === "") candidate = raw;
+    if (candidate !== this.stableSign) {
+      this.stableSign = candidate;
+      this.stableSince = now;
+      this.signFired = false;
+    }
+    const sign = this.stableSign as HandSign;
+    const moving = this.palmSpeed > STILL_SPEED;
+
+    // Rotation follows the smoothed palm; static signs that need precision don't spin the tree.
+    if (this.prevHandX !== null && sign !== "victory" && sign !== "pinch" && sign !== "thumb") {
+      const dx = this.smoothX - this.prevHandX;
+      if (Math.abs(dx) > 0.0025) {
+        this.callbacks.onCommand({
+          type: "rotate",
+          deltaAngle: Math.max(-0.2, Math.min(0.2, dx)) * 3.4,
+          screenX: this.smoothX,
+          screenY: this.smoothY,
+        });
+      }
+    }
+    this.prevHandX = this.smoothX;
+
+    let progress = 0;
+    let label = SIGN_LABELS.move[0];
+    if (sign !== "move") {
+      const rule = SIGN_RULES[sign];
+      // Signs that need a still palm restart their hold whenever the hand is swept around,
+      // so waving an open hand rotates the tree instead of scattering it.
+      if (rule.still && moving && !this.signFired) this.stableSince = now;
+      progress = Math.min(1, (now - this.stableSince) / rule.hold);
+      label = rule.still && moving && !this.signFired ? SIGN_LABELS.move[0] : SIGN_LABELS[sign][this.signFired ? 1 : 0];
+      if (progress >= 1 && !this.signFired && this.cooldowns[sign] <= 0) {
+        this.signFired = true;
+        this.flashUntil = now + 480;
+        this.cooldowns[sign] = rule.cooldown;
+        if (sign === "open" || sign === "fist") this.cooldowns.open = this.cooldowns.fist = rule.cooldown;
+        if (sign === "open") this.callbacks.onCommand({ type: "disperse", active: true });
+        else if (sign === "fist") this.callbacks.onCommand({ type: "disperse", active: false });
+        else if (sign === "victory") this.callbacks.onCommand({ type: "firework" });
+        else if (sign === "thumb") this.callbacks.onCommand({ type: "santa" });
+        else if (sign === "pinch") this.callbacks.onCommand({ type: "pinchPhoto" });
+        label = SIGN_LABELS[sign][1];
+      }
+    }
+    this.emitLabel(label);
+    this.drawOverlay(hand, progress, sign !== "move" && !this.signFired && !(SIGN_RULES[sign as Exclude<HandSign, "move">]?.still && moving), now);
+  }
+
+  private drawOverlay(hand: Float32Array, progress: number, showProgress: boolean, now: number) {
+    const video = this.video;
+    const canvas = this.overlayCanvas;
+    const ctx = this.overlayCtx;
+    if (!video || !canvas || !ctx) return;
     const w = canvas.width;
     const h = canvas.height;
     const vw = video.videoWidth || w;
@@ -403,11 +542,11 @@ export class WinterGestureEngine {
     const mapX = (nx: number) => ox + (1 - nx) * drawnW;
     const mapY = (ny: number) => oy + ny * drawnH;
 
-    // Draw mirrored champagne-gold 21-point palm skeleton on PIP preview
+    // Mirrored champagne-gold 21-point palm skeleton on the PIP preview.
     ctx.clearRect(0, 0, w, h);
     this.overlayDirty = true;
-    ctx.strokeStyle = "rgba(255, 226, 156, 0.88)";
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = "rgba(255, 226, 156, 0.82)";
+    ctx.lineWidth = 1.5;
     ctx.lineCap = "round";
     ctx.beginPath();
     for (const [a, b] of HAND_CONNECTIONS) {
@@ -415,66 +554,44 @@ export class WinterGestureEngine {
       ctx.lineTo(mapX(hand[b * 2]), mapY(hand[b * 2 + 1]));
     }
     ctx.stroke();
-
     for (let i = 0; i < 21; i++) {
       const isTip = FINGERTIPS.has(i);
       ctx.fillStyle = isTip ? "#fff5d6" : "rgba(255, 224, 150, 0.9)";
       ctx.beginPath();
-      ctx.arc(mapX(hand[i * 2]), mapY(hand[i * 2 + 1]), isTip ? 3.0 : 1.8, 0, Math.PI * 2);
+      ctx.arc(mapX(hand[i * 2]), mapY(hand[i * 2 + 1]), isTip ? 2.8 : 1.7, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Smooth horizontal palm movement rotates the tree & casts stardust
-    const mirroredX = 1 - hand[9 * 2];
-    const handY = hand[9 * 2 + 1];
-    if (this.prevHandX !== null) {
-      const rawDx = mirroredX - this.prevHandX;
-      if (Math.abs(rawDx) > 0.009) {
-        const clampedDx = Math.max(-0.22, Math.min(0.22, rawDx));
-        this.callbacks.onCommand({
-          type: "rotate",
-          deltaAngle: clampedDx * 3.4,
-          screenX: mirroredX,
-          screenY: handY,
-        });
-      }
+    // Hold-to-confirm ring around the palm centre, then a soft burst when the sign fires.
+    const cx = mapX(hand[9 * 2]);
+    const cy = mapY(hand[9 * 2 + 1]);
+    const radius = 13;
+    if (showProgress && progress > 0.02) {
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = "rgba(255, 244, 220, 0.22)";
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255, 214, 128, 0.95)";
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
+      ctx.stroke();
     }
-    this.prevHandX = mirroredX;
-
-    const gesture = classifyHand(hand);
-    if (gesture === this.lastGesture) {
-      this.gestureHoldFrames++;
-    } else {
-      this.lastGesture = gesture;
-      this.gestureHoldFrames = 1;
-    }
-
-    if (gesture === "open") {
-      this.emitLabel("🖐️ 张开五指 · 星海散开");
-      if (this.gestureHoldFrames === 4 && this.disperseCooldown <= 0) {
-        this.disperseCooldown = 1.2;
-        this.callbacks.onCommand({ type: "disperse", active: true });
-      }
-    } else if (gesture === "fist") {
-      this.emitLabel("✊ 握紧拳头 · 聚拢成树");
-      if (this.gestureHoldFrames === 4 && this.disperseCooldown <= 0) {
-        this.disperseCooldown = 1.2;
-        this.callbacks.onCommand({ type: "disperse", active: false });
-      }
-    } else if (gesture === "victory") {
-      this.emitLabel("✌️ 比耶手势 · 绽放百变礼花");
-      if (this.gestureHoldFrames === 3 && this.fireworkCooldown <= 0) {
-        this.fireworkCooldown = 1.45;
-        this.callbacks.onCommand({ type: "firework" });
-      }
-    } else if (gesture === "pinch") {
-      this.emitLabel("👌 捏合 · 聚焦记忆照片");
-      if (this.gestureHoldFrames === 4 && this.pinchCooldown <= 0) {
-        this.pinchCooldown = 2.0;
-        this.callbacks.onCommand({ type: "pinchPhoto" });
-      }
-    } else {
-      this.emitLabel("👋 手掌移动 · 隔空旋转撒星");
+    const flash = (this.flashUntil - now) / 480;
+    if (flash > 0) {
+      const r = radius + (1 - flash) * 14;
+      const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      glow.addColorStop(0, `rgba(255, 236, 180, ${0.5 * flash})`);
+      glow.addColorStop(1, "rgba(255, 214, 128, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = `rgba(255, 226, 156, ${0.9 * flash})`;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
     }
   }
 
@@ -513,11 +630,9 @@ export class WinterGestureEngine {
       this.landmarker.close();
       this.landmarker = null;
     }
-    this.hasActiveHand = false;
-    this.prevHandX = null;
-    this.lastGesture = "";
+    this.resetTracking();
     this.lastLabel = "";
-    this.gestureHoldFrames = 0;
+    this.flashUntil = 0;
     this.lastVideoTime = -1;
     this.lastTimestamp = 0;
     this.mode = "idle";

@@ -987,6 +987,69 @@ export class WinterMusicEngine {
     }
   }
 
+  // Interactive SFX: distant jingling sleigh bells that swell and pan across with Santa's flight.
+  playSleighBells(direction = 1, duration = 10) {
+    if (!this.sfxEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain || !this.whiteNoise) return;
+    const start = ctx.currentTime + 0.05;
+    const span = Math.max(2, duration * 0.9);
+    // Bells shake in small clusters on a lively ~6Hz gallop.
+    for (let t = 0; t < span; t += 0.16 + Math.random() * 0.05) {
+      const u = t / span;
+      const swell = Math.sin(Math.PI * u) ** 1.4;
+      if (swell < 0.04) continue;
+      const pan = Math.max(-0.8, Math.min(0.8, (u * 2 - 1) * 0.8 * direction));
+      const grains = 2 + Math.floor(Math.random() * 3);
+      for (let g = 0; g < grains; g++) {
+        const time = start + t + g * (0.018 + Math.random() * 0.02);
+        const vel = swell * (0.55 + Math.random() * 0.45);
+        // Metallic jingle: two inharmonic partials plus a bright noise shimmer.
+        for (const ratio of [1, 1.51]) {
+          const osc = ctx.createOscillator();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime((2350 + Math.random() * 500) * ratio, time);
+          const env = ctx.createGain();
+          env.gain.setValueAtTime(0.0001, time);
+          env.gain.linearRampToValueAtTime(0.018 * vel / ratio, time + 0.004);
+          env.gain.exponentialRampToValueAtTime(0.0001, time + 0.16);
+          const p = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+          osc.connect(env);
+          if (p) {
+            p.pan.setValueAtTime(pan, time);
+            env.connect(p);
+            p.connect(this.sfxGain);
+          } else {
+            env.connect(this.sfxGain);
+          }
+          osc.start(time);
+          osc.stop(time + 0.18);
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = this.whiteNoise;
+        const bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.setValueAtTime(6800 + Math.random() * 1400, time);
+        bp.Q.value = 7;
+        const nEnv = ctx.createGain();
+        nEnv.gain.setValueAtTime(0.0001, time);
+        nEnv.gain.linearRampToValueAtTime(0.05 * vel, time + 0.005);
+        nEnv.gain.exponentialRampToValueAtTime(0.0001, time + 0.07);
+        const np = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+        src.connect(bp);
+        bp.connect(nEnv);
+        if (np) {
+          np.pan.setValueAtTime(pan, time);
+          nEnv.connect(np);
+          np.connect(this.sfxGain);
+        } else {
+          nEnv.connect(this.sfxGain);
+        }
+        src.start(time, Math.random() * 0.4, 0.08);
+      }
+    }
+  }
+
   // Interactive SFX: gentle crystal wishing-lantern chime.
   playWishChime() {
     if (!this.sfxEnabled) return;
