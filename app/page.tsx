@@ -20,7 +20,15 @@ import OpeningCurtain from "./components/opening-curtain";
 import PostcardStudio from "./components/postcard-studio";
 
 const REPO_URL = "https://github.com/DaidojiTomoyo/christmas-tree";
-const GUIDE_DISMISSED_KEY = "christmas-tree:source-guide-dismissed";
+const HOME_URL = "https://dewletter.com";
+const SCENERY_URL = "https://scenery.dewletter.com";
+const GUIDE_DISMISSED_KEY = "christmas-tree:welcome-guide-v2-dismissed";
+
+const SCENERY_SPOTS = [
+  "杭州 · 西湖",
+  "宁波 · 东钱湖",
+  "北京 · 颐和园",
+] as const;
 
 const WISH_PRESETS = [
   "平安喜乐，万事胜意",
@@ -558,22 +566,53 @@ export default function Home() {
 
       {status === "ready" && (
         <>
-          {/* Top-left floating Now-Playing whisper badge when music is active */}
-          {musicPlaying && (
-            <aside className={`now-playing-meta${immersive ? " is-hidden" : ""}${hudQuiet ? " is-quiet" : ""}`} aria-label="正在播放音乐">
-              <button
-                type="button"
-                className="now-playing-pill"
-                popoverTarget="music-menu"
-                aria-label={`正在播放 ${currentTrackTitle}，点击打开音乐盒`}
+          {/* Top-left official parent brand (dewletter.com), Now-Playing pill & mobile big-screen tip */}
+          <aside className={`top-left-meta${immersive ? " is-hidden" : ""}${hudQuiet ? " is-quiet" : ""}`} aria-label="主站入口与播放状态">
+            <div className="top-left-row">
+              <a
+                className="brand-pill"
+                href={HOME_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="访问个人主页 dewletter.com"
+                title="Daidoji Tomoyo 个人主页 · dewletter.com"
               >
-                <span className="eq-bars is-active" aria-hidden="true">
-                  <i /><i /><i />
-                </span>
-                <span className="now-playing-title">{currentTrackTitle}</span>
-              </button>
-            </aside>
-          )}
+                <span className="brand-mark" aria-hidden="true">D</span>
+                <span className="brand-name-full">dewletter.com</span>
+                <span className="brand-name-short">dewletter</span>
+              </a>
+
+              {musicPlaying && (
+                <button
+                  type="button"
+                  className="now-playing-pill"
+                  popoverTarget="music-menu"
+                  aria-label={`正在播放 ${currentTrackTitle}，点击打开音乐盒`}
+                >
+                  <span className="eq-bars is-active" aria-hidden="true">
+                    <i /><i /><i />
+                  </span>
+                  <span className="now-playing-title">{currentTrackTitle}</span>
+                </button>
+              )}
+            </div>
+
+            {/* Mobile-only gentle big-screen tip (hidden on iPad & Desktop via CSS) */}
+            {!showLoader && !guideOpen && !deviceTipDismissed && !wishBanner && !gestureActive && !musicPlaying && (
+              <div className="device-tip-pill" role="note" aria-label="在 iPad 或电脑上体验效果更佳">
+                <span className="device-tip-spark" aria-hidden="true">✦</span>
+                <span className="device-tip-text">iPad / 电脑体验更佳</span>
+                <button
+                  type="button"
+                  className="device-tip-close"
+                  aria-label="关闭提示"
+                  onClick={() => setDeviceTipDismissed(true)}
+                >
+                  ×
+                </button>
+              </div>
+            )}
+          </aside>
 
           {/* Compact floating corner PIP webcam card when Gesture Control is active */}
           {gestureActive && (
@@ -609,22 +648,6 @@ export default function Home() {
             </aside>
           )}
 
-          {/* Mobile-only gentle big-screen tip (hidden on iPad & Desktop via CSS) */}
-          {!showLoader && !guideOpen && !deviceTipDismissed && !immersive && !wishBanner && !gestureActive && !musicPlaying && (
-            <div className="device-tip-pill" role="note" aria-label="在 iPad 或电脑上体验效果更佳">
-              <span className="device-tip-spark" aria-hidden="true">✦</span>
-              <span>iPad / 电脑体验更佳</span>
-              <button
-                type="button"
-                className="device-tip-close"
-                aria-label="关闭提示"
-                onClick={() => setDeviceTipDismissed(true)}
-              >
-                ×
-              </button>
-            </div>
-          )}
-
           {/* Poetic floating wish sky banner */}
           {wishBanner && (
             <div className="wish-banner" role="status" aria-live="polite">
@@ -634,8 +657,23 @@ export default function Home() {
             </div>
           )}
 
-          <aside className={`corner-meta${immersive ? " is-hidden" : ""}${hudQuiet ? " is-quiet" : ""}${guideOpen ? " is-spotlight" : ""}`} aria-label="源码与传播声明">
+          <aside className={`corner-meta${immersive ? " is-hidden" : ""}${hudQuiet ? " is-quiet" : ""}${guideOpen ? " is-spotlight" : ""}`} aria-label="姊妹作品、源码与传播声明">
             <div className="corner-pill">
+              <a
+                className="corner-link corner-scenery-link"
+                href={SCENERY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="访问姊妹作品：景录 · 三维山水漫游志"
+                title="姊妹作品：景录 · 三维山水漫游志（西湖 / 东钱湖 / 颐和园）"
+              >
+                <svg className="corner-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M1.8 11.2 5.8 5l3 4.2 1.9-2.4 3.5 4.4" />
+                  <path d="M1.8 13.4c2.2-.85 4-.85 6.2 0s4 .85 6.2 0" />
+                </svg>
+                <span>景录</span>
+              </a>
+              <span className="corner-sep" aria-hidden="true" />
               <a
                 className="corner-link corner-source-link"
                 href={REPO_URL}
@@ -668,7 +706,7 @@ export default function Home() {
 
             {guideOpen && (
               <div className="corner-spotlight-tag" aria-hidden="true">
-                <span>↑ 源码入口在这里</span>
+                <span>↑ 景录与源码入口在这里</span>
               </div>
             )}
 
@@ -700,6 +738,18 @@ export default function Home() {
                   <h3>观景安全与隐私统计</h3>
                   <p>页面含 WebGL 实时渲染、闪烁灯效、烟花闪光与前端 Web Audio 音乐合成，对闪烁光敏感者请开启系统「减弱动态效果」；本地上传的照片、音频及摄像头手势均仅在您的浏览器本地内存中处理，永不上传服务器；线上版托管于 Cloudflare 并通过 Cloudflare Web Analytics 进行无 Cookie 匿名访问与性能统计。</p>
                 </div>
+                <a
+                  className="legal-home-card"
+                  href={HOME_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span>
+                    <strong>个人主页 · dewletter.com</strong>
+                    <small>Daidoji Tomoyo 主站 · 收录雪夜圣诞树、景录等三维作品</small>
+                  </span>
+                  <span className="legal-home-arrow" aria-hidden="true">↗</span>
+                </a>
                 <div className="legal-links">
                   <a href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub 源码 ↗</a>
                   <a href={`${REPO_URL}/blob/main/LEGAL.md`} target="_blank" rel="noopener noreferrer">完整法律声明 ↗</a>
@@ -1136,7 +1186,7 @@ export default function Home() {
             </button>
           )}
 
-          {/* Welcome Popup: open-source self-modification/deployment notice & top-right source pointer */}
+          {/* Welcome Popup: open-source customization notice + sister project "景录" showcase */}
           {guideOpen && (
             <div
               className="guide-backdrop"
@@ -1150,9 +1200,9 @@ export default function Home() {
                   <div className="guide-title-wrap">
                     <span className="guide-eyebrow">
                       <span aria-hidden="true">✦</span>
-                      <span>温馨提示</span>
+                      <span>DEWLETTER.COM</span>
                     </span>
-                    <h2 id="guide-heading">开源定制与部署说明</h2>
+                    <h2 id="guide-heading">欢迎来到雪夜圣诞树</h2>
                   </div>
                   <button
                     type="button"
@@ -1168,17 +1218,35 @@ export default function Home() {
 
                 <div className="guide-body">
                   <p>
-                    当前页面为纯前端开源演示，仅作在线体验，所有修改与本地上传内容仅在本次浏览时临时生效。
+                    当前页面为纯前端开源演示，修改与本地上传仅在本次浏览时临时生效。如需保存状态、替换照片与配乐或定制专属版本分享给他人，可点击<strong>右上角「源码」</strong>获取代码自行修改并部署。
                   </p>
-                  <p>
-                    如果你有定制需求（例如保存状态、预设默认场景与灯效、替换照片与背景音乐、修改祝福语或部署专属版本分享给他人），欢迎<strong>根据开源源码自行修改并部署</strong>。
-                  </p>
-                  <div className="guide-corner-note">
-                    <span className="guide-corner-arrow" aria-hidden="true">↗</span>
-                    <span>
-                      源码与部署指南入口常驻页面<strong>右上角「源码」</strong>，关闭本提示后也可随时点击前往 GitHub。
-                    </span>
-                  </div>
+
+                  <a
+                    className="guide-sister-card"
+                    href={SCENERY_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <div className="guide-sister-top">
+                      <span className="guide-sister-kicker">同系列作品 · 3D 实景漫游</span>
+                      <span className="guide-sister-cta">前往漫游 ↗</span>
+                    </div>
+                    <div className="guide-sister-title">
+                      <svg className="guide-sister-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M1.8 11.2 5.8 5l3 4.2 1.9-2.4 3.5 4.4" />
+                        <path d="M1.8 13.4c2.2-.85 4-.85 6.2 0s4 .85 6.2 0" />
+                      </svg>
+                      <strong>景录 · 三维山水漫游志</strong>
+                    </div>
+                    <p className="guide-sister-desc">
+                      赏完冬夜圣诞树，不妨步入江南湖山与古建园林——可步行、可泛舟的实景三维山水图录。
+                    </p>
+                    <div className="guide-scenery-tags" aria-label="收录景区">
+                      {SCENERY_SPOTS.map(spot => (
+                        <span className="guide-scenery-tag" key={spot}>{spot}</span>
+                      ))}
+                    </div>
+                  </a>
                 </div>
 
                 <div className="guide-actions">
@@ -1191,7 +1259,7 @@ export default function Home() {
                     <svg className="corner-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                       <path d="M8 0.5a7.5 7.5 0 0 0-2.37 14.62c.38.07.52-.16.52-.36v-1.28c-2.1.46-2.55-.9-2.55-.9-.34-.88-.84-1.11-.84-1.11-.69-.47.05-.46.05-.46.76.05 1.16.78 1.16.78.68 1.16 1.78.83 2.21.63.07-.49.26-.83.48-1.02-1.68-.19-3.44-.84-3.44-3.74 0-.83.3-1.5.78-2.03-.08-.19-.34-.96.07-2 0 0 .64-.2 2.08.78a7.2 7.2 0 0 1 3.78 0c1.44-.98 2.08-.78 2.08-.78.41 1.04.15 1.81.07 2 .49.53.78 1.2.78 2.03 0 2.91-1.77 3.55-3.45 3.73.27.24.51.7.51 1.41v2.09c0 .2.14.44.52.36A7.5 7.5 0 0 0 8 .5Z" />
                     </svg>
-                    <span>查看 GitHub 源码 ↗</span>
+                    <span>查看源码 ↗</span>
                   </a>
                   <button
                     type="button"
@@ -1203,6 +1271,15 @@ export default function Home() {
                 </div>
 
                 <div className="guide-footer">
+                  <a
+                    className="guide-home-link"
+                    href={HOME_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <span className="guide-brand-mark" aria-hidden="true">D</span>
+                    <span>个人主页 · dewletter.com ↗</span>
+                  </a>
                   <button type="button" className="guide-never-btn" onClick={dismissGuideForever}>
                     不再提示
                   </button>
