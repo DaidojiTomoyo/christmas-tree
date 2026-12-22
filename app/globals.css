@@ -398,12 +398,23 @@ button:focus-visible, input[type="range"]:focus-visible {
   top: var(--corner-top);
   right: var(--corner-edge);
   z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+  pointer-events: none;
   transition: opacity 0.45s var(--ease-out), transform 0.45s var(--ease-out);
 }
 .corner-meta.is-hidden {
   opacity: 0;
   transform: translateY(-14px);
   pointer-events: none;
+}
+.corner-meta.is-hidden .corner-pill {
+  pointer-events: none;
+}
+.corner-meta.is-spotlight {
+  z-index: 26;
 }
 .corner-pill {
   display: inline-flex;
@@ -418,9 +429,10 @@ button:focus-visible, input[type="range"]:focus-visible {
   backdrop-filter: blur(18px) saturate(1.3);
   box-shadow: inset 0 1px 0 rgb(255 250 236 / 22%), 0 6px 20px rgb(3 7 12 / 24%);
   opacity: 0.62;
-  transition: opacity 0.45s var(--ease-out), border-color 0.25s ease, transform 0.35s var(--ease-out);
+  pointer-events: auto;
+  transition: opacity 0.45s var(--ease-out), border-color 0.25s ease, box-shadow 0.35s ease, transform 0.35s var(--ease-out);
 }
-.corner-meta.is-quiet:not(:has(.legal-panel:popover-open)):not(:has(.corner-pill:hover)):not(:has(.corner-pill :focus-visible)) .corner-pill {
+.corner-meta.is-quiet:not(.is-spotlight):not(:has(.legal-panel:popover-open)):not(:has(.corner-pill:hover)):not(:has(.corner-pill :focus-visible)) .corner-pill {
   opacity: 0.22;
 }
 .corner-pill:hover,
@@ -428,6 +440,37 @@ button:focus-visible, input[type="range"]:focus-visible {
 .corner-meta:has(.legal-panel:popover-open) .corner-pill {
   opacity: 1;
   border-color: var(--surface-edge);
+}
+.corner-meta.is-spotlight .corner-pill {
+  opacity: 1;
+  border-color: rgb(255 228 172 / 64%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 250 236 / 38%),
+    0 0 0 3px rgb(255 224 156 / 18%),
+    0 0 28px rgb(255 216 142 / 46%),
+    0 8px 24px rgb(3 7 12 / 42%);
+  animation: spotlightPulse 2.2s ease-in-out infinite;
+}
+.corner-meta.is-spotlight .corner-source-link {
+  color: var(--accent);
+  background: rgb(255 240 202 / 16%);
+}
+.corner-spotlight-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+  border: 1px solid rgb(255 228 172 / 42%);
+  background: linear-gradient(135deg, rgb(28 36 44 / 92%), rgb(14 21 30 / 94%));
+  box-shadow: inset 0 1px 0 rgb(255 250 236 / 24%), 0 8px 20px rgb(3 7 14 / 52%);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: spotlightTagBob 2s ease-in-out infinite;
 }
 .corner-link {
   display: inline-flex;
@@ -455,6 +498,7 @@ button:focus-visible, input[type="range"]:focus-visible {
   --panel-width: min(364px, calc(100dvw - 24px));
   inset: calc(var(--corner-top, 14px) + 42px) max(16px, env(safe-area-inset-right)) auto auto;
   max-height: min(72dvh, calc(100dvh - 120px));
+  pointer-events: auto;
   transform: translateY(-8px) scale(0.98);
 }
 @supports (left: anchor(center)) {
@@ -1683,6 +1727,154 @@ button:focus-visible, input[type="range"]:focus-visible {
   font-size: 10px;
 }
 
+/* Welcome Source-Customization Guide Popup Modal */
+.guide-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 24;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(5 10 17 / 62%);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  animation: greetingRise 0.3s var(--ease-out) both;
+}
+.guide-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(428px, 100%);
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+  border-radius: 22px;
+  border: 1px solid var(--surface-edge);
+  background: var(--panel-bg);
+  -webkit-backdrop-filter: blur(22px) saturate(1.35);
+  backdrop-filter: blur(22px) saturate(1.35);
+  box-shadow:
+    inset 0 1px 0 var(--surface-top),
+    0 28px 70px rgb(2 6 12 / 64%),
+    0 0 42px -12px var(--accent-glow);
+}
+.guide-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.guide-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.guide-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+}
+.guide-header h2 {
+  margin: 0;
+  font: 500 20px/1.25 var(--serif);
+  letter-spacing: 0.08em;
+  color: #fff9ec;
+}
+.guide-body {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 16px 20px 14px;
+}
+.guide-body p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.68;
+  color: rgb(238 241 235 / 88%);
+}
+.guide-body strong {
+  font-weight: 600;
+  color: var(--accent);
+}
+.guide-corner-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  font-size: 12px;
+  line-height: 1.58;
+  color: rgb(246 244 236 / 90%);
+  background: linear-gradient(135deg, rgb(255 232 184 / 12%), rgb(142 224 214 / 6%));
+  border: 1px solid rgb(255 228 172 / 26%);
+}
+.guide-corner-arrow {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-top: 1px;
+  border-radius: 50%;
+  font-size: 12px;
+  color: var(--accent);
+  background: rgb(255 236 196 / 14%);
+  border: 1px solid rgb(255 228 172 / 34%);
+}
+.guide-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 2px 20px 0;
+}
+.guide-repo-btn,
+.guide-confirm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: filter 0.18s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.15s var(--ease-out);
+}
+.guide-repo-btn {
+  color: var(--accent);
+  background: rgb(255 236 196 / 10%);
+  border: 1px solid rgb(255 228 172 / 34%);
+}
+.guide-confirm-btn {
+  color: #211d14;
+  background: linear-gradient(150deg, #fff8e6, #f0cf8c);
+  border: 1px solid rgb(255 250 232 / 82%);
+  box-shadow: 0 4px 16px rgb(6 10 14 / 34%), inset 0 1px 0 rgb(255 255 250 / 85%);
+}
+.guide-repo-btn:active,
+.guide-confirm-btn:active { transform: scale(0.96); }
+.guide-footer {
+  display: flex;
+  justify-content: center;
+  padding: 8px 20px 14px;
+}
+.guide-never-btn {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  color: var(--subtle);
+  transition: color 0.18s ease, background-color 0.18s ease;
+}
+
 /* Interactive Multi-Template Winter Postcard Studio Modal */
 .studio-backdrop, .lightbox-backdrop {
   position: fixed;
@@ -1920,6 +2112,9 @@ button:focus-visible, input[type="range"]:focus-visible {
 @media (hover: hover) {
   .corner-link:hover { color: var(--accent); background-color: rgb(255 250 236 / 9%); }
   .legal-links a:hover { color: var(--accent); background-color: rgb(255 244 218 / 12%); border-color: rgb(255 232 184 / 32%); }
+  .guide-repo-btn:hover { background-color: rgb(255 236 196 / 17%); border-color: rgb(255 232 184 / 52%); }
+  .guide-confirm-btn:hover { filter: brightness(1.06); transform: translateY(-0.5px); }
+  .guide-never-btn:hover { color: var(--ink); background-color: rgb(255 250 236 / 7%); }
   .pill-trigger:hover { color: var(--accent); background-color: rgb(255 250 236 / 9%); }
   .orb-button:hover { color: var(--accent); background-color: rgb(255 250 236 / 10%); border-color: rgb(255 244 218 / 18%); }
   .panel-close:hover { color: var(--accent); background-color: rgb(255 250 236 / 10%); }
@@ -2030,8 +2225,16 @@ button:focus-visible, input[type="range"]:focus-visible {
     max-height: min(58dvh, calc(100dvh - var(--strip-height) - var(--base) - 16px));
   }
   .panel-header, .panel-body { padding-inline: 15px; }
-  .corner-meta { --corner-edge: max(12px, env(safe-area-inset-right)); --corner-top: max(10px, env(safe-area-inset-top)); }
+  .corner-meta { --corner-edge: max(12px, env(safe-area-inset-right)); --corner-top: max(10px, env(safe-area-inset-top)); gap: 6px; }
   .paper-panel.legal-panel { right: var(--corner-edge); left: auto; }
+  .guide-backdrop { padding: 72px 14px 16px; }
+  .guide-header { padding: 15px 16px 12px; }
+  .guide-header h2 { font-size: 18px; }
+  .guide-body { padding: 14px 16px 12px; gap: 9px; }
+  .guide-body p { font-size: 12.5px; }
+  .guide-actions { padding: 2px 16px 0; gap: 8px; }
+  .guide-repo-btn, .guide-confirm-btn { height: 38px; font-size: 12.5px; padding: 0 10px; }
+  .guide-footer { padding: 7px 16px 12px; }
   .studio-backdrop { padding: 12px; }
   .studio-modal { max-height: 92dvh; border-radius: 18px; }
   .studio-grid { grid-template-columns: 1fr; gap: 14px; padding: 14px; }
@@ -2076,6 +2279,15 @@ button:focus-visible, input[type="range"]:focus-visible {
   .panel-body { padding-block: 7px 9px; }
   .magic-toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
   .photo-wall-actions { grid-column: 1 / -1; }
+  .guide-backdrop { padding: 52px 14px 10px; }
+  .guide-modal { max-height: calc(100dvh - 64px); }
+  .guide-header { padding: 12px 16px 9px; }
+  .guide-body { padding: 10px 16px 8px; gap: 7px; }
+  .guide-body p { font-size: 12px; line-height: 1.5; }
+  .guide-corner-note { padding: 7px 10px; font-size: 11.5px; }
+  .guide-actions { padding: 2px 16px 0; }
+  .guide-repo-btn, .guide-confirm-btn { height: 34px; font-size: 12px; }
+  .guide-footer { padding: 4px 16px 8px; }
   .toggle-row { padding: 6px 8px; gap: 8px; }
   .toggle-copy strong { font-size: 12.5px; }
   .toggle-copy small { display: none; }
@@ -2092,8 +2304,8 @@ button:focus-visible, input[type="range"]:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .loader-curtain, .loader-title, .eq-bars i, .wish-banner,
-  .greeting-card, .greeting-sub, .assembling-hint, .busy-dot, .restore-dock {
+  .loader-curtain, .loader-title, .eq-bars i, .wish-banner, .guide-backdrop, .corner-spotlight-tag,
+  .corner-meta.is-spotlight .corner-pill, .greeting-card, .greeting-sub, .assembling-hint, .busy-dot, .restore-dock {
     animation: none;
   }
   .paper-panel, .scene-panel, .stage-caption, .caption-strip, .caret, .light-button, .orb-button, .pill-trigger, .corner-meta, .corner-pill, .now-playing-meta, .now-playing-pill {
@@ -2102,10 +2314,10 @@ button:focus-visible, input[type="range"]:focus-visible {
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .caption-strip, .paper-panel, .restore-dock, .status-card, .corner-pill, .now-playing-pill, .wish-banner { background: rgb(18 24 30 / 94%); }
+  .caption-strip, .paper-panel, .restore-dock, .status-card, .guide-modal, .corner-pill, .now-playing-pill, .wish-banner { background: rgb(18 24 30 / 94%); }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .caption-strip, .paper-panel, .restore-dock, .status-card, .corner-pill, .now-playing-pill, .wish-banner {
+  .caption-strip, .paper-panel, .restore-dock, .status-card, .guide-modal, .corner-pill, .now-playing-pill, .wish-banner {
     background: #171f26;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -2118,7 +2330,7 @@ button:focus-visible, input[type="range"]:focus-visible {
   }
 }
 @media (forced-colors: active) {
-  .caption-strip, .paper-panel, .restore-dock, .status-card {
+  .caption-strip, .paper-panel, .restore-dock, .status-card, .guide-modal {
     color: CanvasText;
     background: Canvas;
     border-color: ButtonText;
@@ -2161,4 +2373,24 @@ button:focus-visible, input[type="range"]:focus-visible {
 @keyframes dotPulse {
   0%, 100% { opacity: 0.35; transform: scale(0.85); }
   50% { opacity: 1; transform: scale(1.2); }
+}
+@keyframes spotlightPulse {
+  0%, 100% {
+    box-shadow:
+      inset 0 1px 0 rgb(255 250 236 / 38%),
+      0 0 0 2px rgb(255 224 156 / 18%),
+      0 0 22px rgb(255 216 142 / 38%),
+      0 8px 24px rgb(3 7 12 / 42%);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 rgb(255 250 236 / 46%),
+      0 0 0 4px rgb(255 224 156 / 28%),
+      0 0 34px rgb(255 216 142 / 58%),
+      0 8px 24px rgb(3 7 12 / 42%);
+  }
+}
+@keyframes spotlightTagBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(3px); }
 }

@@ -20,6 +20,7 @@ import OpeningCurtain from "./components/opening-curtain";
 import PostcardStudio from "./components/postcard-studio";
 
 const REPO_URL = "https://github.com/DaidojiTomoyo/christmas-tree";
+const GUIDE_DISMISSED_KEY = "christmas-tree:source-guide-dismissed";
 
 const WISH_PRESETS = [
   "平安喜乐，万事胜意",
@@ -48,6 +49,7 @@ export default function Home() {
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hideLoaderTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const enteredManually = useRef(false);
+  const guideShownRef = useRef(false);
 
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable">("loading");
   const [showLoader, setShowLoader] = useState(true);
@@ -87,6 +89,9 @@ export default function Home() {
 
   // Mobile-only gentle big-screen experience tip (dismissible & auto-hides cleanly)
   const [deviceTipDismissed, setDeviceTipDismissed] = useState(false);
+
+  // Welcome popup explaining open-source customization/deployment & pointing to top-right source entry
+  const [guideOpen, setGuideOpen] = useState(false);
 
   // Webcam Gesture Engine state
   const [gestureActive, setGestureActive] = useState(false);
@@ -409,12 +414,30 @@ export default function Home() {
     return () => clearTimeout(leaveTimer.current);
   }, [status, dismissLoader]);
 
-  // Auto-hide mobile big-screen tip cleanly after 9s once curtain has dismissed
+  // Show open-source customization & top-right source guide popup once after curtain clears
   useEffect(() => {
-    if (status !== "ready" || showLoader || deviceTipDismissed) return;
+    if (status !== "ready" || showLoader || guideShownRef.current) return;
+    try {
+      if (window.localStorage.getItem(GUIDE_DISMISSED_KEY) === "1") {
+        guideShownRef.current = true;
+        return;
+      }
+    } catch {
+      // Ignore storage access errors in restricted browsing modes
+    }
+    const timer = setTimeout(() => {
+      guideShownRef.current = true;
+      setGuideOpen(true);
+    }, 320);
+    return () => clearTimeout(timer);
+  }, [status, showLoader]);
+
+  // Auto-hide mobile big-screen tip cleanly after 9s once curtain and guide popup have dismissed
+  useEffect(() => {
+    if (status !== "ready" || showLoader || guideOpen || deviceTipDismissed) return;
     const timer = setTimeout(() => setDeviceTipDismissed(true), 9000);
     return () => clearTimeout(timer);
-  }, [status, showLoader, deviceTipDismissed]);
+  }, [status, showLoader, guideOpen, deviceTipDismissed]);
 
   useEffect(() => {
     if (status !== "ready") return;
@@ -438,6 +461,10 @@ export default function Home() {
     if (status !== "ready") return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (guideOpen) {
+        if (event.key === "Escape") setGuideOpen(false);
+        return;
+      }
       if (studioOpen) return;
       if (activePhoto) {
         if (event.key === "Escape") setActivePhoto(null);
@@ -485,7 +512,16 @@ export default function Home() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [status, immersive, studioOpen, activePhoto, navigatePhoto, triggerFirework, triggerSanta, toggleMusic]);
+  }, [status, immersive, guideOpen, studioOpen, activePhoto, navigatePhoto, triggerFirework, triggerSanta, toggleMusic]);
+
+  const dismissGuideForever = useCallback(() => {
+    try {
+      window.localStorage.setItem(GUIDE_DISMISSED_KEY, "1");
+    } catch {
+      // Ignore storage access errors in restricted browsing modes
+    }
+    setGuideOpen(false);
+  }, []);
 
   const openPostcardStudio = useCallback(() => {
     const wishMenu = document.getElementById("wish-menu") as (HTMLElement & { hidePopover?: () => void }) | null;
@@ -574,7 +610,7 @@ export default function Home() {
           )}
 
           {/* Mobile-only gentle big-screen tip (hidden on iPad & Desktop via CSS) */}
-          {!showLoader && !deviceTipDismissed && !immersive && !wishBanner && !gestureActive && !musicPlaying && (
+          {!showLoader && !guideOpen && !deviceTipDismissed && !immersive && !wishBanner && !gestureActive && !musicPlaying && (
             <div className="device-tip-pill" role="note" aria-label="在 iPad 或电脑上体验效果更佳">
               <span className="device-tip-spark" aria-hidden="true">✦</span>
               <span>iPad / 电脑体验更佳</span>
@@ -598,10 +634,10 @@ export default function Home() {
             </div>
           )}
 
-          <aside className={`corner-meta${immersive ? " is-hidden" : ""}${hudQuiet ? " is-quiet" : ""}`} aria-label="源码与传播声明">
+          <aside className={`corner-meta${immersive ? " is-hidden" : ""}${hudQuiet ? " is-quiet" : ""}${guideOpen ? " is-spotlight" : ""}`} aria-label="源码与传播声明">
             <div className="corner-pill">
               <a
-                className="corner-link"
+                className="corner-link corner-source-link"
                 href={REPO_URL}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -629,6 +665,12 @@ export default function Home() {
                 <span>声明</span>
               </button>
             </div>
+
+            {guideOpen && (
+              <div className="corner-spotlight-tag" aria-hidden="true">
+                <span>↑ 源码入口在这里</span>
+              </div>
+            )}
 
             <section className="paper-panel legal-panel" id="legal-menu" popover="auto" aria-labelledby="legal-heading">
               <header className="panel-header">
@@ -1092,6 +1134,81 @@ export default function Home() {
               </svg>
               <span>显示控制</span>
             </button>
+          )}
+
+          {/* Welcome Popup: open-source self-modification/deployment notice & top-right source pointer */}
+          {guideOpen && (
+            <div
+              className="guide-backdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="guide-heading"
+              onClick={() => setGuideOpen(false)}
+            >
+              <div className="guide-modal" onClick={e => e.stopPropagation()}>
+                <header className="guide-header">
+                  <div className="guide-title-wrap">
+                    <span className="guide-eyebrow">
+                      <span aria-hidden="true">✦</span>
+                      <span>温馨提示</span>
+                    </span>
+                    <h2 id="guide-heading">开源定制与部署说明</h2>
+                  </div>
+                  <button
+                    type="button"
+                    className="panel-close"
+                    aria-label="关闭提示"
+                    onClick={() => setGuideOpen(false)}
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                      <path d="M4 4l8 8M12 4l-8 8" />
+                    </svg>
+                  </button>
+                </header>
+
+                <div className="guide-body">
+                  <p>
+                    当前页面为纯前端开源演示，仅作在线体验，所有修改与本地上传内容仅在本次浏览时临时生效。
+                  </p>
+                  <p>
+                    如果你有定制需求（例如保存状态、预设默认场景与灯效、替换照片与背景音乐、修改祝福语或部署专属版本分享给他人），欢迎<strong>根据开源源码自行修改并部署</strong>。
+                  </p>
+                  <div className="guide-corner-note">
+                    <span className="guide-corner-arrow" aria-hidden="true">↗</span>
+                    <span>
+                      源码与部署指南入口常驻页面<strong>右上角「源码」</strong>，关闭本提示后也可随时点击前往 GitHub。
+                    </span>
+                  </div>
+                </div>
+
+                <div className="guide-actions">
+                  <a
+                    className="guide-repo-btn"
+                    href={REPO_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <svg className="corner-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                      <path d="M8 0.5a7.5 7.5 0 0 0-2.37 14.62c.38.07.52-.16.52-.36v-1.28c-2.1.46-2.55-.9-2.55-.9-.34-.88-.84-1.11-.84-1.11-.69-.47.05-.46.05-.46.76.05 1.16.78 1.16.78.68 1.16 1.78.83 2.21.63.07-.49.26-.83.48-1.02-1.68-.19-3.44-.84-3.44-3.74 0-.83.3-1.5.78-2.03-.08-.19-.34-.96.07-2 0 0 .64-.2 2.08.78a7.2 7.2 0 0 1 3.78 0c1.44-.98 2.08-.78 2.08-.78.41 1.04.15 1.81.07 2 .49.53.78 1.2.78 2.03 0 2.91-1.77 3.55-3.45 3.73.27.24.51.7.51 1.41v2.09c0 .2.14.44.52.36A7.5 7.5 0 0 0 8 .5Z" />
+                    </svg>
+                    <span>查看 GitHub 源码 ↗</span>
+                  </a>
+                  <button
+                    type="button"
+                    className="guide-confirm-btn"
+                    onClick={() => setGuideOpen(false)}
+                  >
+                    我知道了
+                  </button>
+                </div>
+
+                <div className="guide-footer">
+                  <button type="button" className="guide-never-btn" onClick={dismissGuideForever}>
+                    不再提示
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
 
           {/* Multi-Template Interactive Postcard Studio Modal */}
